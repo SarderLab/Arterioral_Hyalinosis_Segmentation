@@ -16,7 +16,7 @@ This project implements automatic segmentation of hyalinosis in renal arterioles
 - **Automatic visualization** generation for qualitative assessment
 - **DSA integration** for downloading and processing WSI files
 
-## 📁 Project Structure
+## Project Structure
 
 ```
 Arteriolar_Hyalinosis_Segmentation/
@@ -141,7 +141,7 @@ python scripts/evaluate.py \
 - **Predictions**: Binary segmentation masks
 - **Visualizations**: Side-by-side comparisons (Image | Ground Truth | Prediction)
 
-## 📈 Model Performance
+## Model Performance
 
 The EfficientNet-B2 U-Net achieves the following performance on the test set:
 
