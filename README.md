@@ -244,3 +244,10 @@ Visualizations show:
 1. Original image with ground truth (neon green)
 2. Original image with prediction (neon light blue)
 3. Combined overlay
+
+## Referenced Publications
+- U-Net: Convolutional Networks for Biomedical Image Segmentation: https://arxiv.org/abs/1505.04597
+- Attention U-Net: Learning Where to Look for the Pancreas: https://arxiv.org/abs/1804.03999
+- EfficientNet: Rethinking Model Scaling for Convolutional Neural Networks: https://arxiv.org/abs/1905.11946
+- UNet++: Redesigning Skip Connections to Exploit Multiscale Features in Image Segmentation: https://arxiv.org/abs/1912.05074
+- Encoder-Decoder with Atrous Separable Convolution for Semantic Image Segmentation: https://arxiv.org/abs/1802.02611
