@@ -1,4 +1,4 @@
-# Arteriolar Hyalinosis Segmentation
+# Arterioral Hyalinosis Segmentation
 
 Deep learning-based segmentation of arteriolar hyalinosis in whole slide images (WSI) using **EfficientNet-B2 U-Net with attention gates**.
 
