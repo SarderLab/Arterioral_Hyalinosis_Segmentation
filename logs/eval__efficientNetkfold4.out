@@ -1,0 +1,38 @@
+Unexpected keys (bn2.bias, bn2.num_batches_tracked, bn2.running_mean, bn2.running_var, bn2.weight, classifier.bias, classifier.weight, conv_head.weight) found while loading pretrained weights. This may be expected if model is being adapted.
+evaluate_efficientnet.py:202: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+  checkpoint = torch.load(checkpoint_path_full, map_location=device)
+Device: cuda
+
+Test Set Size: 18
+Using EfficientNetB2-UNet with full attention
+Model: EfficientNetB2UNetAttentionKfold4
+Loading checkpoint: /orange/pinaki.sarder/durgasrit.dongla/Arteriolar_Hyalinosis_Segmentation/checkpoints/EfficientNetB2UNetAttentionKfold4/best_model_by_best_dice_95.pth
+Loaded from epoch 95
+  Train Loss: 0.0407 | Acc: 99.79%
+  Val Loss: 0.8040 | Acc: 99.48%
+  Val Dice: 0.9468
+
+======================================================================
+EVALUATING ON TEST SET
+======================================================================
+Evaluating Test Set:   0%|          | 0/18 [00:00<?, ?image/s]Evaluating Test Set:   6%|▌         | 1/18 [00:00<00:03,  5.09image/s]Evaluating Test Set:  33%|███▎      | 6/18 [00:00<00:00, 23.59image/s]Evaluating Test Set:  61%|██████    | 11/18 [00:00<00:00, 32.48image/s]Evaluating Test Set:  89%|████████▉ | 16/18 [00:00<00:00, 38.02image/s]Evaluating Test Set: 100%|██████████| 18/18 [00:00<00:00, 32.15image/s]
+	Accuracy: 0.9806
+	Precision: 0.8078
+	Recall: 0.8094
+	F1 score: 0.7922
+	Jaccard/IoU: 0.6911
+	Dice Score: 0.7935
+Results saved at /orange/pinaki.sarder/durgasrit.dongla/Arteriolar_Hyalinosis_Segmentation/results/EfficientNetB2UNetAttention3be7b865_test_95_results.csv
+
+Average inference time: 0.0140s per image
+Total time: 0.2527s for 18 images
+
+======================================================================
+GENERATING VISUALIZATIONS
+======================================================================
+
+Generating visualizations for 18 images (using 8 workers)...
+Generating predictions:   0%|          | 0/18 [00:00<?, ?it/s]Generating predictions:  33%|███▎      | 6/18 [00:00<00:00, 56.54it/s]Generating predictions:  67%|██████▋   | 12/18 [00:00<00:00, 53.88it/s]Generating predictions: 100%|██████████| 18/18 [00:00<00:00, 53.84it/s]Generating predictions: 100%|██████████| 18/18 [00:00<00:00, 54.08it/s]
+Saving visualizations...
+Saving images:   0%|          | 0/18 [00:00<?, ?it/s]Saving images:  50%|█████     | 9/18 [00:00<00:00, 60.44it/s]Saving images: 100%|██████████| 18/18 [00:00<00:00, 78.50it/s]
+✓ Visualizations saved to: /orange/pinaki.sarder/durgasrit.dongla/Arteriolar_Hyalinosis_Segmentation/results/visualizations_EfficientNetB2UNetAttentionKfold4
