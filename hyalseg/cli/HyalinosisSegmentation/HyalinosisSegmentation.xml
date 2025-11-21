@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<executable>
+  <category>HistomicsTK</category>
+  <title>Hyalinosis Segmentation</title>
+  <description>Automated segmentation of arteriolar hyalinosis in whole slide images using deep learning</description>
+  <version>0.0.0</version>
+  <documentation-url>https://github.com/SarderLab/Arterioral_Hyalinosis_Segmentation</documentation-url>
+  <license>Apache 2.0</license>
+  <contributor>Durga Sritha Dongla</contributor>
+  <acknowledgements>This plugin uses EfficientNet-B2 U-Net with attention gates for hyalinosis segmentation in the CMIL at UF</acknowledgements>
+  <parameters>
+    <label>IO</label>
+    <description>Input/output parameters</description>
+    <file>
+      <name>model_file</name>
+      <label>Model File</label>
+      <description>Trained EfficientNet-B2 U-Net model checkpoint (.pth file)</description>
+      <index>0</index>
+    </file>
+    <image reference="_girder_id_">
+      <name>file_id</name>
+      <label>Input Image</label>
+      <description>Input whole slide image for hyalinosis segmentation</description>
+      <channel>input</channel>
+      <index>1</index>
+    </image>
+  </parameters>
+  <parameters advanced="true">
+    <label>Additional Options</label>
+    <description>Option for optimizing parameters for the segmentation process</description>
+    <integer>
+      <name>artery_cropping_margin</name>
+      <label>Artery Cropping Margin</label>
+      <description>Specify a margin value to use for cropping arteries. Defaults to 50</description>
+      <longflag>artery_cropping_margin</longflag>
+      <default>50</default>
+    </integer>
+  </parameters>
+  <parameters advanced="true">
+    <label>API config</label>
+    <description>API Config</description>
+    <string>
+      <name>girderApiUrl</name>
+      <label>Girder API URL</label>
+      <description>API URL for the girder instance</description>
+      <longflag>api-url</longflag>
+      <default></default>
+    </string>
+    <string>
+      <name>girderToken</name>
+      <label>Girder Token</label>
+      <description>API Token for the Girder Instance</description>
+      <longflag>token</longflag>
+      <default></default>
+    </string>
+  </parameters>
+</executable>
