@@ -1,8 +1,4 @@
-"""
-Helper utilities for Hyalinosis Segmentation
-
-Functions for model loading, predictions, metrics, and file operations.
-"""
+# Has helper utilities for Hyalinosis Segmentation and functions for model loading, predictions, metrics, and file operations.
 
 import torch
 import os
@@ -11,20 +7,13 @@ import cv2
 from skimage import filters
 import shutil
 
-
-# ============================================================================
-# MODEL LOADING AND SAVING
-# ============================================================================
-
 def load_checkpoint_from_uid(model, optimizer, file_path):
     """
     Load model checkpoint from file path.
-    
     Args:
         model: PyTorch model
         optimizer: PyTorch optimizer
-        file_path: Path to checkpoint file
-        
+        file_path: Path to checkpoint file   
     Returns:
         tuple: (model, optimizer, metrics)
     """
@@ -36,20 +25,13 @@ def load_checkpoint_from_uid(model, optimizer, file_path):
     metrics = checkpoint.get('metrics', None)
     return model, optimizer, metrics
 
-
-# ============================================================================
-# PREDICTION UTILITIES
-# ============================================================================
-
 def get_pred(logits, method='basic', threshold=None):
     """
     Convert logits to binary predictions.
-    
     Args:
         logits: Model output logits
         method: Thresholding method ('basic' or 'li')
         threshold: Fixed threshold (if method='basic')
-        
     Returns:
         torch.Tensor: Binary predictions
     """
@@ -62,25 +44,17 @@ def get_pred(logits, method='basic', threshold=None):
     elif method == 'li':
         pred = []
         for logit in logits:
-            # logit is already sigmoid-activated probabilities
             threshold = filters.threshold_li(logit.detach().cpu().numpy())
             pred.append((logit > threshold).long())
         return torch.stack(pred)
 
-
-# ============================================================================
-# METRICS CALCULATION
-# ============================================================================
-
 def calc_dice(true_y, pred_y, epsilon=1):
     """
     Calculate Dice coefficient.
-    
     Args:
         true_y: Ground truth
         pred_y: Predictions
         epsilon: Smoothing factor
-        
     Returns:
         float: Dice coefficient
     """
@@ -96,18 +70,14 @@ def calc_dice(true_y, pred_y, epsilon=1):
         
         intersection = np.sum(true_y * pred_y)
         union = np.sum(true_y) + np.sum(pred_y)
-    
     return ((2 * intersection) + epsilon) / (union + epsilon)
-
 
 def calculate_metrics(true_y, pred_y):
     """
     Calculate comprehensive metrics.
-    
     Args:
         true_y: Ground truth
-        pred_y: Predictions
-        
+        pred_y: Predictions 
     Returns:
         tuple: (accuracy, precision, recall, f1, jaccard)
     """
@@ -125,9 +95,7 @@ def calculate_metrics(true_y, pred_y):
     recall = tp / (tp + fn) if (tp + fn) != 0 else 0
     f1 = 2 * (precision * recall) / (precision + recall) if (precision + recall) != 0 else 0
     jaccard = tp / (tp + fp + fn) if (tp + fp + fn) != 0 else 0
-    
     return accuracy, precision, recall, f1, jaccard
-
 
 def calculate_ss(true_y, pred_y):
     """Calculate true positives, false positives, etc."""
@@ -138,16 +106,10 @@ def calculate_ss(true_y, pred_y):
     
     return tp, tn, fp, fn
 
-
-# ============================================================================
-# FILE OPERATIONS
-# ============================================================================
-
 def create_dir(path):
     """Create directory if it doesn't exist"""
     if not os.path.exists(path):
         os.makedirs(path, exist_ok=True)
-
 
 def clear_dir(path, uid=None):
     """Clear directory contents"""
@@ -167,11 +129,6 @@ def clear_dir(path, uid=None):
                     os.remove(file_path)
                 else:
                     shutil.rmtree(file_path)
-
-
-# ============================================================================
-# MEMORY UTILITIES
-# ============================================================================
 
 def get_mem_info():
     """Print CUDA memory information"""

@@ -1,8 +1,4 @@
-"""
-Metrics calculation and CSV generation for Hyalinosis Segmentation
-
-Functions to calculate hyalinosis area, percentage, thickness and generate results.
-"""
+# Has metrics calculation and CSV generation for Hyalinosis Segmentation and also functions to calculate hyalinosis area, percentage, thickness and generate results.
 
 import os
 import csv
@@ -13,20 +9,15 @@ import skimage.morphology as skm
 from hyalseg.config import PREDICTIONS_FOLDER_NAME, RESULT_XLSX_FILENAME, HYALINOSIS_XLSX_COLNAMES, IMAGE_WIDTH, IMAGE_HEIGHT
 from girder_client import GirderClient
 
-
 def evaluateCSV(gc: GirderClient, item_id: str, csv_path: str, svs_file_path: str, dataset_path: str) -> None:
     """
     Generate results CSV with hyalinosis metrics.
-    
     Args:
         gc: Girder client object
         item_id: Item ID of the SVS image
         csv_path: CSV file with bounding box info
         svs_file_path: Local path to SVS image
         dataset_path: Base path for accessing files
-        
-    Raises:
-        Exception: If processing fails
     """
     idx = 0
     logs = []
@@ -39,7 +30,6 @@ def evaluateCSV(gc: GirderClient, item_id: str, csv_path: str, svs_file_path: st
             reader = csv.reader(csvfile)
             next(reader)  # Skip header
             data = list(reader)
-            
             for row in data:
                 if if_prediction_exists(pred_path, base_name, int(row[1])):
                     pred, cropped_item_name = load_prediction(pred_path, base_name, int(row[1]))
@@ -67,19 +57,16 @@ def evaluateCSV(gc: GirderClient, item_id: str, csv_path: str, svs_file_path: st
                         confidence
                     ])
                     idx += 1
-        
         # Save to Excel
         log_df = pd.DataFrame(logs, columns=HYALINOSIS_XLSX_COLNAMES)
         save_path = os.path.join(dataset_path, RESULT_XLSX_FILENAME)
         log_df.to_excel(save_path, index=False)
-        
+
         # Upload to DSA
         gc.uploadFileToItem(itemId=item_id, filepath=save_path)
         print(f"Results saved and uploaded: {save_path}")
-        
     except Exception as e:
         raise e
-
 
 def get_hyalinosis_percentage(hyalinosis_area, total_area):
     """Calculate hyalinosis percentage"""
@@ -87,13 +74,11 @@ def get_hyalinosis_percentage(hyalinosis_area, total_area):
         return round((hyalinosis_area / total_area) * 100, 4)
     return "N/A"
 
-
 def if_prediction_exists(pred_path, basename, point_index):
     """Check if prediction file exists"""
     expected_name = basename + f"_point{point_index}_cropped.png"
     return os.path.exists(os.path.join(pred_path, expected_name)) or \
            any([basename in item for item in os.listdir(pred_path)])
-
 
 def load_prediction(pred_path, basename, point_index):
     """Load and preprocess prediction mask"""
@@ -104,27 +89,22 @@ def load_prediction(pred_path, basename, point_index):
     pred = (pred > 127).astype(np.uint8)
     return pred, item_png_name
 
-
 def get_hyalinosis_area(pred, area_threshold=100):
     """
     Calculate hyalinosis area from prediction mask.
-    
     Args:
         pred: Binary prediction mask
         area_threshold: Minimum area to consider valid
-        
     Returns:
         tuple: (hyalinosis_area, total_artery_area, is_mask_complete)
     """
     contour_img = pred.copy()
     is_mask_complete = True
-    
     try:
         contours, hierarchy = cv2.findContours(contour_img, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
-        
         if len(contours) > 0:
             areas = np.array([cv2.contourArea(cntr) for cntr in contours])
-            
+    
             # Filter by threshold
             valid_areas = areas[areas > area_threshold]
             
@@ -144,14 +124,11 @@ def get_hyalinosis_area(pred, area_threshold=100):
         print(f"Error calculating areas: {e}")
         return None, None, False
 
-
 def calc_thickness(img):
     """
     Calculate mean thickness of segmented region.
-    
     Args:
-        img: Binary mask
-        
+        img: Binary mask 
     Returns:
         float: Mean thickness in pixels
     """
@@ -167,18 +144,14 @@ def calc_thickness(img):
     
     return round(2 * np.mean(thickness_vals), 4) if len(thickness_vals) > 0 else 0
 
-
 def calculate_confidence(pred):
     """
     Calculate prediction confidence score.
-    
     Args:
-        pred: Binary prediction mask
-        
+        pred: Binary prediction mask   
     Returns:
         float: Confidence score
     """
-    # Simple confidence based on prediction area coverage
     total_pixels = pred.shape[0] * pred.shape[1]
     positive_pixels = np.sum(pred > 0)
     

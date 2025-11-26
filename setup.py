@@ -29,7 +29,6 @@ setup(
         'girder-client',
         'girder-slicer-cli-web',
         'ctk-cli',
-        
         # Scientific packages
         'numpy',
         'pandas',
@@ -38,24 +37,19 @@ setup(
         'scipy',
         'scikit-learn',
         'scikit-image',
-        
         # Image processing
         'opencv-python',
         'tifffile==2023.7.10',
         'tiffslide==2.4.0',
         'Pillow',
-        
         # Geometry
         'shapely',
-        
         # Deep learning
         'torch',
         'torchvision',
         'timm>=0.9.0',  # For EfficientNet
-        
         # Data augmentation
         'albumentations>=1.0.0',
-        
         # Utilities
         'tqdm',
         'numcodecs==0.12.1',

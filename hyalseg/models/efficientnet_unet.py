@@ -1,6 +1,5 @@
 """
 EfficientNet-based U-Net Architectures for Hyalinosis Segmentation
-
 Primary model: EfficientNetB2UNetAttention with pretrained ImageNet weights
 """
 
@@ -10,15 +9,12 @@ import torch.nn.functional as F
 import uuid
 import timm
 
-
 # ============================================================================
 # ATTENTION GATE
 # ============================================================================
-
 class AttentionGate(nn.Module):
     """
     Attention Gate module for focusing on relevant features.
-    
     Args:
         F_g: Number of channels in gating signal (from decoder)
         F_l: Number of channels in input feature map (from encoder)
@@ -31,46 +27,36 @@ class AttentionGate(nn.Module):
             nn.Conv2d(F_g, F_int, kernel_size=1, stride=1, padding=0, bias=True),
             nn.BatchNorm2d(F_int)
         )
-        
         self.W_x = nn.Sequential(
             nn.Conv2d(F_l, F_int, kernel_size=1, stride=1, padding=0, bias=True),
             nn.BatchNorm2d(F_int)
         )
-        
         self.psi = nn.Sequential(
             nn.Conv2d(F_int, 1, kernel_size=1, stride=1, padding=0, bias=True),
             nn.BatchNorm2d(1),
             nn.Sigmoid()
         )
-    
     def forward(self, g, x):
         """
         Args:
             g: Gating signal from decoder (coarser scale)
             x: Input feature map from encoder (finer scale)
-        
         Returns:
             Attention-weighted feature map
         """
         g1 = self.W_g(g)
         g1 = F.interpolate(g1, size=x.size()[2:], mode='bilinear', align_corners=True)
-        
         x1 = self.W_x(x)
-        
         psi = F.relu(g1 + x1, inplace=True)
         psi = self.psi(psi)
-        
         return x * psi
-
 
 # ============================================================================
 # DECODER BLOCK
 # ============================================================================
-
 class DecoderBlock(nn.Module):
     """
     Decoder block with upsampling and convolutions.
-    
     Args:
         in_channels: Number of input channels
         skip_channels: Number of channels in skip connection
@@ -79,11 +65,8 @@ class DecoderBlock(nn.Module):
     """
     def __init__(self, in_channels, skip_channels, out_channels, use_attention=True):
         super(DecoderBlock, self).__init__()
-        
         self.use_attention = use_attention
-        
         self.upconv = nn.ConvTranspose2d(in_channels, out_channels, kernel_size=2, stride=2)
-        
         self.conv = nn.Sequential(
             nn.Conv2d(out_channels + skip_channels, out_channels, kernel_size=3, padding=1),
             nn.BatchNorm2d(out_channels),
@@ -92,42 +75,33 @@ class DecoderBlock(nn.Module):
             nn.BatchNorm2d(out_channels),
             nn.ReLU(inplace=True)
         )
-    
     def forward(self, x, skip):
         """
         Args:
             x: Input from previous decoder stage
             skip: Skip connection from encoder (possibly attention-weighted)
-        
         Returns:
             Output tensor after upsampling, concatenation, and convolution
         """
         x = self.upconv(x)
-        
         if x.size()[2:] != skip.size()[2:]:
             x = F.interpolate(x, size=skip.size()[2:], mode='bilinear', align_corners=True)
-        
         x = torch.cat([x, skip], dim=1)
         x = self.conv(x)
         return x
 
-
 # ============================================================================
 # EFFICIENTNET-B2 U-NET WITH FULL ATTENTION (PRIMARY MODEL)
 # ============================================================================
-
 class EfficientNetB2UNetAttention(nn.Module):
     """
     U-Net with EfficientNet-B2 encoder and Attention gates.
-    
     This is the PRIMARY MODEL for hyalinosis segmentation.
-    
     Architecture:
         - Encoder: Pretrained EfficientNet-B2 (5 stages with channels: [16, 24, 48, 120, 352])
         - Bridge: Bottleneck layer with 512 channels
         - Decoder: 4 decoder blocks with attention gates
         - Output: 1x1 convolution for final segmentation map
-    
     Args:
         num_classes: Number of output classes (default: 1 for binary segmentation)
         pretrained: Whether to use pretrained encoder weights (default: True)
@@ -143,10 +117,8 @@ class EfficientNetB2UNetAttention(nn.Module):
             pretrained=pretrained, 
             features_only=True
         )
-        
         # EfficientNet-B2 feature channels at different stages
         encoder_channels = self.encoder.feature_info.channels()
-        
         # Bridge/Bottleneck
         self.bridge = nn.Sequential(
             nn.Conv2d(encoder_channels[-1], 512, kernel_size=3, padding=1),
@@ -156,19 +128,16 @@ class EfficientNetB2UNetAttention(nn.Module):
             nn.BatchNorm2d(512),
             nn.ReLU(inplace=True)
         )
-        
         # Attention gates
         self.attention4 = AttentionGate(512, encoder_channels[-1], 256)
         self.attention3 = AttentionGate(256, encoder_channels[-2], 128)
         self.attention2 = AttentionGate(128, encoder_channels[-3], 64)
         self.attention1 = AttentionGate(64, encoder_channels[-4], 32)
-        
         # Decoder blocks
         self.decoder4 = DecoderBlock(512, encoder_channels[-1], 256, use_attention=False)
         self.decoder3 = DecoderBlock(256, encoder_channels[-2], 128, use_attention=False)
         self.decoder2 = DecoderBlock(128, encoder_channels[-3], 64, use_attention=False)
         self.decoder1 = DecoderBlock(64, encoder_channels[-4], 32, use_attention=False)
-        
         # Final output layer
         self.final_conv = nn.Sequential(
             nn.Conv2d(32, 32, kernel_size=3, padding=1),
@@ -176,141 +145,38 @@ class EfficientNetB2UNetAttention(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(32, num_classes, kernel_size=1)
         )
-    
+
     def forward(self, x):
         """
         Forward pass through the network.
-        
         Args:
             x: Input image tensor [B, 3, H, W]
-        
         Returns:
             Output segmentation logits [B, num_classes, H, W]
         """
         input_size = x.size()[2:]
-        
         # Encoder
         features = self.encoder(x)
-        
         # Bridge
         bridge = self.bridge(features[-1])
-        
         # Decoder with attention-gated skip connections
         d4 = self.decoder4(bridge, self.attention4(bridge, features[-1]))
         d3 = self.decoder3(d4, self.attention3(d4, features[-2]))
         d2 = self.decoder2(d3, self.attention2(d3, features[-3]))
         d1 = self.decoder1(d2, self.attention1(d2, features[-4]))
-        
         # Final output
         output = self.final_conv(d1)
-        
         # Ensure output matches input size
         if output.size()[2:] != input_size:
             output = F.interpolate(output, size=input_size, mode='bilinear', align_corners=True)
-        
         return output
-
-
-# ============================================================================
-# EFFICIENTNET-B2 U-NET LIGHT (FASTER ALTERNATIVE)
-# ============================================================================
-
-class EfficientNetB2UNetLight(nn.Module):
-    """
-    Lighter U-Net with EfficientNet-B2 encoder (fewer attention gates).
-    
-    Architecture:
-        - Same encoder as full model
-        - Attention gates only in decoder stages 4 and 3 (deeper layers)
-        - No attention in stages 2 and 1
-    
-    Args:
-        num_classes: Number of output classes (default: 1 for binary segmentation)
-        pretrained: Whether to use pretrained encoder weights (default: True)
-    """
-    def __init__(self, num_classes=1, pretrained=True):
-        super(EfficientNetB2UNetLight, self).__init__()
-        self.uid = uuid.uuid4().hex[:8]
-        self.num_classes = num_classes
-        
-        # Encoder
-        self.encoder = timm.create_model(
-            'efficientnet_b2',
-            pretrained=pretrained,
-            features_only=True
-        )
-        encoder_channels = self.encoder.feature_info.channels()
-        
-        # Bridge
-        self.bridge = nn.Sequential(
-            nn.Conv2d(encoder_channels[-1], 512, kernel_size=3, padding=1),
-            nn.BatchNorm2d(512),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(512, 512, kernel_size=3, padding=1),
-            nn.BatchNorm2d(512),
-            nn.ReLU(inplace=True)
-        )
-        
-        # Attention gates - ONLY in deeper layers (4 and 3)
-        self.attention4 = AttentionGate(512, encoder_channels[-1], 256)
-        self.attention3 = AttentionGate(256, encoder_channels[-2], 128)
-        
-        # Decoder blocks
-        self.decoder4 = DecoderBlock(512, encoder_channels[-1], 256, use_attention=False)
-        self.decoder3 = DecoderBlock(256, encoder_channels[-2], 128, use_attention=False)
-        self.decoder2 = DecoderBlock(128, encoder_channels[-3], 64, use_attention=False)
-        self.decoder1 = DecoderBlock(64, encoder_channels[-4], 32, use_attention=False)
-        
-        # Final output layer
-        self.final_conv = nn.Sequential(
-            nn.Conv2d(32, 32, kernel_size=3, padding=1),
-            nn.BatchNorm2d(32),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(32, num_classes, kernel_size=1)
-        )
-    
-    def forward(self, x):
-        """
-        Forward pass through the network.
-        
-        Args:
-            x: Input image tensor [B, 3, H, W]
-        
-        Returns:
-            Output segmentation logits [B, num_classes, H, W]
-        """
-        input_size = x.size()[2:]
-        
-        # Encoder
-        features = self.encoder(x)
-        
-        # Bridge
-        bridge = self.bridge(features[-1])
-        
-        # Decoder with attention only in deeper stages
-        d4 = self.decoder4(bridge, self.attention4(bridge, features[-1]))
-        d3 = self.decoder3(d4, self.attention3(d4, features[-2]))
-        d2 = self.decoder2(d3, features[-3])  # No attention
-        d1 = self.decoder1(d2, features[-4])  # No attention
-        
-        # Final output
-        output = self.final_conv(d1)
-        
-        # Ensure output matches input size
-        if output.size()[2:] != input_size:
-            output = F.interpolate(output, size=input_size, mode='bilinear', align_corners=True)
-        
-        return output
-
 
 # ============================================================================
 # UTILITY FUNCTIONS
 # ============================================================================
-
 def count_parameters(model):
     """Count the number of trainable parameters in a model"""
     return sum(p.numel() for p in model.parameters() if p.requires_grad)
-
 
 def print_model_summary(model, input_size=(3, 800, 800)):
     """Print a summary of the model architecture"""

@@ -36,20 +36,18 @@ from hyalseg.config import (
     IMAGES_FOLDER_NAME
 )
 
-
 def process_csv_and_generate_crops(
     gc: girder_client.GirderClient,
     svs_file_path: str,
     item_id: str,
     dataset_dir: str,
-    annotation_name_points: str,
-    annotation_name_artery_polygons: str,
+    annotation_name_hyalinosis: str,
+    annotation_name_arteries: str,
     artery_margin: int,
     save_flag: bool = True
 ):
     """
     Process annotations and generate cropped artery images.
-    
     This function:
     1. Extracts artery polygon annotations (ground truth artery boundaries)
     2. Extracts point annotations (where to look for hyalinosis)
@@ -75,67 +73,46 @@ def process_csv_and_generate_crops(
     box_coords = []
     box_coords_dict = {}
     item_name = os.path.basename(svs_file_path)
-    
     try:
-        # Get artery polygon annotations (artery boundaries)
         artery_polygons = []
-        annotation_id_polygons = get_annotation_id(gc, item_id, annotation_name_artery_polygons)
-        elements_polygons = get_annotation_elements(gc, annotation_id_polygons)
-        labels_polygons = process_annotation_elements(elements_polygons)
-        artery_polygons.extend([
-            Polygon(poly) for polys in labels_polygons.values() 
-            for poly in polys if len(poly) >= 4
-        ])
-        
-        # Get point annotations (marking artery locations for hyalinosis detection)
-        annotation_id_points = get_annotation_id(gc, item_id, annotation_name_points)
-        elements_points = get_annotation_elements(gc, annotation_id_points)
-        points = process_point_annotation_elements(elements_points)
-        
-        # Process each point annotation
-        for point_index, point in enumerate(points):
+        annotation_id_arteries = get_annotation_id(gc, item_id, annotation_name_arteries)
+        elements_arteries = get_annotation_elements(gc, annotation_id_arteries)
+        labels_arteries = process_annotation_elements(elements_arteries)
+        artery_polygons.extend([Polygon(poly) for polys in labels_arteries.values() for poly in polys if len(poly) >= 4])
+
+        annotation_id_hyalinosis = get_annotation_id(gc, item_id, annotation_name_hyalinosis)
+        elements_intima = get_annotation_elements(gc, annotation_id_hyalinosis)
+        points_intima = process_point_annotation_elements(elements_intima)
+
+        for point_index, point in enumerate(points_intima):
             closest_artery_poly = find_closest_artery_to_point(point, artery_polygons)
-            
+
             if closest_artery_poly:
                 base_filename = f"{os.path.splitext(item_name)[0]}_point{point_index}"
                 create_dir(os.path.join(dataset_dir, IMAGES_FOLDER_NAME))
-                output_cropped_path = os.path.join(
-                    dataset_dir, 
-                    IMAGES_FOLDER_NAME, 
-                    f"{base_filename}_cropped.png"
-                )
-                
-                # Crop and save artery region
-                xmin, ymin, xmax, ymax = save_cropped_artery_image(
-                    svs_file_path,
-                    closest_artery_poly,
-                    output_cropped_path,
-                    save_flag,
-                    margin=artery_margin
-                )
-                
+                output_cropped_path = os.path.join(dataset_dir, IMAGES_FOLDER_NAME, f"{base_filename}_cropped.png")
+
+                xmin, ymin, xmax, ymax = save_cropped_artery_image(svs_file_path, closest_artery_poly, output_cropped_path, save_flag, margin=artery_margin)
                 box_coords.append([item_name, point_index, xmin, ymin, xmax, ymax])
                 box_coords_dict[f"{base_filename}_cropped.png"] = {
                     "xmin": xmin,
                     "ymin": ymin,
-                    "xmax": xmax,
-                    "ymax": ymax
+                    "xmax":xmax,
+                    "ymax":ymax
                 }
             else:
-                print(f"No artery found close to point {point_index} for item {item_name}")
-    
+                print(f"No artery found close to the point at index {point_index} for item {item_name}.")
+
     except ValueError as e:
         print(f"Error processing {item_id}: {e}")
-    
-    # Write bounding box coordinates to CSV
-    output_csv_path = os.path.join(dataset_dir, BBOX_INFO_FILE)
+
+    # Write box coordinates to CSV
+    output_csv_path = os.path.join(dataset_dir,BBOX_INFO_FILE)
     with open(output_csv_path, mode='w', newline='') as file:
         writer = csv.writer(file)
         writer.writerow(['Slide Name', 'Cropped Artery Index', 'Xmin', 'Ymin', 'Xmax', 'Ymax'])
         writer.writerows(box_coords)
-    
     return output_csv_path, box_coords_dict
-
 
 if __name__ == '__main__':
     args = CLIArgumentParser().parse_args()
@@ -168,8 +145,8 @@ if __name__ == '__main__':
         svs_file_path=svs_file_path, 
         item_id=ip_img_itemId, 
         dataset_dir=dataset_dir, 
-        annotation_name_points=POINT_ANNOTATION_NAME, 
-        annotation_name_artery_polygons=ARTERY_POLYGON_ANNOTATION_NAME, 
+        annotation_name_hyalinosis=POINT_ANNOTATION_NAME, 
+        annotation_name_arteries=ARTERY_POLYGON_ANNOTATION_NAME, 
         artery_margin=artery_margin
     )
     

@@ -1,10 +1,7 @@
-"""
-Metrics for Hyalinosis Segmentation Evaluation
-"""
+# Metrics for Hyalinosis Segmentation Evaluation
 
 import numpy as np
 import torch
-
 
 def calculate_dice(y_true, y_pred, epsilon=1e-7):
     """Calculate Dice coefficient"""
@@ -22,7 +19,6 @@ def calculate_dice(y_true, y_pred, epsilon=1e-7):
     dice = (2.0 * intersection + epsilon) / (union + epsilon)
     return dice
 
-
 def calculate_iou(y_true, y_pred, epsilon=1e-7):
     """Calculate IoU (Intersection over Union)"""
     if isinstance(y_true, torch.Tensor):
@@ -39,7 +35,6 @@ def calculate_iou(y_true, y_pred, epsilon=1e-7):
     iou = (intersection + epsilon) / (union + epsilon)
     return iou
 
-
 def calculate_accuracy(y_true, y_pred):
     """Calculate pixel-wise accuracy"""
     if isinstance(y_true, torch.Tensor):
@@ -54,7 +49,6 @@ def calculate_accuracy(y_true, y_pred):
         total = y_true.size
     
     return correct / total
-
 
 def calculate_precision(y_true, y_pred, epsilon=1e-7):
     """Calculate precision"""
@@ -71,7 +65,6 @@ def calculate_precision(y_true, y_pred, epsilon=1e-7):
     
     return (tp + epsilon) / (tp + fp + epsilon)
 
-
 def calculate_recall(y_true, y_pred, epsilon=1e-7):
     """Calculate recall (sensitivity)"""
     if isinstance(y_true, torch.Tensor):
@@ -86,7 +79,6 @@ def calculate_recall(y_true, y_pred, epsilon=1e-7):
         fn = np.sum((y_pred == 0) & (y_true == 1))
     
     return (tp + epsilon) / (tp + fn + epsilon)
-
 
 def calculate_specificity(y_true, y_pred, epsilon=1e-7):
     """Calculate specificity"""
@@ -103,7 +95,6 @@ def calculate_specificity(y_true, y_pred, epsilon=1e-7):
     
     return (tn + epsilon) / (tn + fp + epsilon)
 
-
 def calculate_all_metrics(y_true, y_pred, epsilon=1e-7):
     """Calculate all segmentation metrics"""
     metrics = {
@@ -114,5 +105,4 @@ def calculate_all_metrics(y_true, y_pred, epsilon=1e-7):
         'dice': calculate_dice(y_true, y_pred, epsilon),
         'iou': calculate_iou(y_true, y_pred, epsilon),
     }
-    
     return metrics
