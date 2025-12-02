@@ -34,7 +34,6 @@ class HyalinosisDataset(Dataset):
         
         # Load and preprocess image
         image = cv2.imread(image_path, cv2.IMREAD_COLOR)
-        image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB) 
         image = cv2.resize(image, (IMAGE_WIDTH, IMAGE_HEIGHT), interpolation=cv2.INTER_AREA)
         image = image / 255.0
         
