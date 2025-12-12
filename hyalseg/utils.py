@@ -8,12 +8,14 @@ import os
 import copy
 import json
 from hyalseg.config import (
-    DEFAULT_DOCKER_TMP_PATH, 
+    DEFAULT_DOCKER_TMP_PATH,
+    IMAGES_FOLDER_NAME, 
     TMPDIR_ENV_NAME, 
     COLLECTION_NAME,
     OP_FOLDER_NAME,
     JSON_ANNOTATION_TEMPLATE, 
-    PREDICTIONS_FOLDER_NAME
+    PREDICTIONS_FOLDER_NAME,
+    OVERLAYS_FOLDER_NAME
 )
 from girder_client import GirderClient
 
@@ -223,7 +225,7 @@ def generateAnnotationJSON(girder_items: list, box_coords_dict: dict) -> dict:
     json_data["elements"] = elements
     return json_data
 
-def uploadHyalinosisAnnotations(gc: GirderClient, item_id: str, dataset_path: str, box_coords_dict: dict) -> None:
+def uploadHyalinosisAnnotations(gc: GirderClient, item_id: str, dataset_path: str, box_coords_dict: dict, upload_folder: str = "overlays") -> None:
     """
     Upload hyalinosis segmentation results to DSA.
     
@@ -235,7 +237,7 @@ def uploadHyalinosisAnnotations(gc: GirderClient, item_id: str, dataset_path: st
         item_id (str): ItemID of the SVS image on Girder
         dataset_path (str): Base path for accessing local result files
         box_coords_dict (dict): Dictionary with original dimensions of masks
-        
+        upload_folder (str): Folder to upload from ('overlays' or 'predictions')
     Raises:
         ValueError: If dataset_path is invalid
         Exception: If upload fails
@@ -243,16 +245,30 @@ def uploadHyalinosisAnnotations(gc: GirderClient, item_id: str, dataset_path: st
     if not dataset_path:
         raise ValueError("Please pass the dataset path")
     
-    pred_path = os.path.join(dataset_path, PREDICTIONS_FOLDER_NAME)
-    images = [item for item in os.listdir(pred_path) if item.endswith('.png')]
+    # pred_path = os.path.join(dataset_path, PREDICTIONS_FOLDER_NAME)
+    folder_name = OVERLAYS_FOLDER_NAME if upload_folder == 'overlays' else PREDICTIONS_FOLDER_NAME
+    folder_path = os.path.join(dataset_path, folder_name)
+    images = [item for item in os.listdir(folder_path) if item.endswith('.webp')]
+
+    cropped_img_path = os.path.join(dataset_path, IMAGES_FOLDER_NAME)
+    cropped_images = [item for item in os.listdir(cropped_img_path) if item.endswith('.webp')]
+
     girder_items = []
     
+    for idx, image in enumerate(cropped_images):
+        image_path = f"{cropped_img_path}/{image}"
+        print(f"Uploading {image_path} to Girder")
+        file_name = f"{image.split('_cropped')[0]}_cropped_image.webp"
+        print(f"Uploading {file_name} to Item")
+        uploadImages(gc,item_id,file_path=image_path,filename=file_name)
+
+
     for image in images:
-        image_path = f"{pred_path}/{image}"
+        image_path = f"{folder_path}/{image}"
         folderId = get_folderId(gc=gc)
         
         # Upload copy to item files section for dependent plugins
-        gc.uploadFileToItem(itemId=item_id, filepath=image_path)
+        uploadImages(gc,item_id,file_path=image_path)
         
         # Upload another copy for annotation generation
         try:
@@ -266,5 +282,14 @@ def uploadHyalinosisAnnotations(gc: GirderClient, item_id: str, dataset_path: st
             print(f"Error uploading {image}: {e}")
     
     # Generate and upload annotation
-    json_data = generateAnnotationJSON(girder_items, box_coords_dict)
-    gc.post(path='annotation', parameters={"itemId": item_id}, data=json.dumps(json_data))
+    # json_data = generateAnnotationJSON(girder_items, box_coords_dict)
+    # gc.post(path='annotation', parameters={"itemId": item_id}, data=json.dumps(json_data))
+
+
+def uploadImages(gc: GirderClient, item_id:str, file_path:str,filename=None) -> None:
+    try:
+        if not gc or not item_id or not file_path:
+            raise Exception(f"Please pass the parameters for file upload - (gc, item_id, file_path)")
+        gc.uploadFileToItem(itemId=item_id, filepath=file_path, filename=filename)
+    except Exception as e:
+        raise e

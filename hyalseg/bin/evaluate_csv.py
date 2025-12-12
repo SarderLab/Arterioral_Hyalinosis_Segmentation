@@ -76,13 +76,13 @@ def get_hyalinosis_percentage(hyalinosis_area, total_area):
 
 def if_prediction_exists(pred_path, basename, point_index):
     """Check if prediction file exists"""
-    expected_name = basename + f"_point{point_index}_cropped.png"
+    expected_name = basename + f"_point{point_index}_cropped.webp"
     return os.path.exists(os.path.join(pred_path, expected_name)) or \
            any([basename in item for item in os.listdir(pred_path)])
 
 def load_prediction(pred_path, basename, point_index):
     """Load and preprocess prediction mask"""
-    item_png_name = basename + f"_point{point_index}_cropped.png"
+    item_png_name = basename + f"_point{point_index}_cropped.webp"
     pred_file_path = os.path.join(pred_path, item_png_name)
     pred = cv2.imread(pred_file_path, cv2.IMREAD_GRAYSCALE)
     pred = cv2.resize(pred, (IMAGE_WIDTH, IMAGE_HEIGHT), interpolation=cv2.INTER_AREA)

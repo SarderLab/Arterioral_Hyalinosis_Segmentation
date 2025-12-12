@@ -65,19 +65,22 @@ def evaluate(gc, item_id, dataset_path, model_file_path, box_coords_dict, thresh
             # Debug: Check if prediction has any positive values
             positive_pixels = torch.sum(pred > 0).item()
             print(f"Image {name}: {positive_pixels} positive pixels out of {pred.numel()}")
-            
-            save_prediction(pred, name, os.path.join(dataset_path, 'predictions'), box_coords_dict)
-            eval_count += 1
+            if save_overlays: 
+                save_path = save_prediction(pred, name, os.path.join(dataset_path, 'predictions'), box_coords_dict)
+                eval_count += 1
     
     print(f"Time taken to evaluate {eval_count} images: {np.mean(time_taken):0.4f} seconds")
-    
+    print(f"Predictions saved at {save_path}")
+
     # Upload annotations to DSA
-    uploadHyalinosisAnnotations(gc, item_id, dataset_path, box_coords_dict)
+    # uploadHyalinosisAnnotations(gc, item_id, dataset_path, box_coords_dict)
     
     # Generate overlays if requested
     if save_overlays:
         print(f"Predictions saved at {os.path.join(dataset_path, 'predictions')}")
-        generate_overlays(dataset_path)
+        overlay_files = generate_overlays(dataset_path)
+        print(f"Generated overlays: {overlay_files}")
+        uploadHyalinosisAnnotations(gc, item_id, dataset_path, box_coords_dict)
 
 def generate_overlays(dataset_path):
     """
@@ -91,6 +94,7 @@ def generate_overlays(dataset_path):
         return
     image_list = os.listdir(os.path.join(dataset_path, 'images'))
     try:
+        created_overlays = []
         for file in image_list:
             image = cv2.imread(os.path.join(dataset_path, 'images', file), cv2.IMREAD_COLOR)
             image = cv2.resize(image, (IMAGE_WIDTH, IMAGE_HEIGHT), interpolation=cv2.INTER_AREA)
@@ -98,8 +102,15 @@ def generate_overlays(dataset_path):
             pred = cv2.resize(pred, (IMAGE_WIDTH, IMAGE_HEIGHT), interpolation=cv2.INTER_AREA)
 
             overlay = create_overlay(image, pred)
-            cv2.imwrite(os.path.join(dataset_path, 'overlays', file), overlay)
+            file = cv2.imwrite(os.path.join(dataset_path, 'overlays', file), overlay)
+            print(f"Overlay saved: {file}")
+            created_overlays.append(file)
         print(f"Overlays generated at {os.path.join(dataset_path, 'overlays')}")
+        print(f'overlays: {created_overlays}')
+        print(f"Generated {len(created_overlays)} overlays.")
+        print("All overlays generated successfully.")
+        return created_overlays
+
     except Exception as e:
         print(f"Error generating overlays: {e}")
 
