@@ -25,7 +25,7 @@ from hyalseg.bin.artery_cropping import (
     find_closest_artery_to_point,
     save_cropped_artery_image
 )
-from hyalseg.bin.get_prediction import evaluate
+from hyalseg.bin.get_predictions import evaluate
 from hyalseg.bin.evaluate_csv import evaluateCSV
 from hyalseg.bin.utils import create_dir
 from hyalseg.utils import getItemId, get_local_file_path
