@@ -258,7 +258,7 @@ def uploadHyalinosisAnnotations(gc: GirderClient, item_id: str, dataset_path: st
     for idx, image in enumerate(cropped_images):
         image_path = f"{cropped_img_path}/{image}"
         print(f"Uploading {image_path} to Girder")
-        file_name = f"{image.split('_cropped')[0]}_cropped_image.webp"
+        file_name = f"{image.split('_cropped')[0]}_cropped_artery_image.webp"
         print(f"Uploading {file_name} to Item")
         uploadImages(gc,item_id,file_path=image_path,filename=file_name)
 

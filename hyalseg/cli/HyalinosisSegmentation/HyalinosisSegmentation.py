@@ -90,11 +90,11 @@ def process_csv_and_generate_crops(
             if closest_artery_poly:
                 base_filename = f"{os.path.splitext(item_name)[0]}_point{point_index}"
                 create_dir(os.path.join(dataset_dir, IMAGES_FOLDER_NAME))
-                output_cropped_path = os.path.join(dataset_dir, IMAGES_FOLDER_NAME, f"{base_filename}_cropped.webp")
+                output_cropped_path = os.path.join(dataset_dir, IMAGES_FOLDER_NAME, f"{base_filename}_cropped_artery.webp")
 
                 xmin, ymin, xmax, ymax = save_cropped_artery_image(svs_file_path, closest_artery_poly, output_cropped_path, save_flag, margin=artery_margin)
                 box_coords.append([item_name, point_index, xmin, ymin, xmax, ymax])
-                box_coords_dict[f"{base_filename}_cropped.webp"] = {
+                box_coords_dict[f"{base_filename}_cropped_artery.webp"] = {
                     "xmin": xmin,
                     "ymin": ymin,
                     "xmax":xmax,
