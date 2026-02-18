@@ -265,21 +265,21 @@ def uploadHyalinosisAnnotations(gc: GirderClient, item_id: str, dataset_path: st
 
     for image in images:
         image_path = f"{folder_path}/{image}"
-        folderId = get_folderId(gc=gc)
+        # folderId = get_folderId(gc=gc)
         
         # Upload copy to item files section for dependent plugins
         uploadImages(gc,item_id,file_path=image_path)
         
         # Upload another copy for annotation generation
-        try:
-            output = gc.uploadFileToFolder(folderId=folderId, filepath=image_path)
-            itemId = output.get('itemId')
+        # try:
+            # output = gc.uploadFileToFolder(folderId=folderId, filepath=image_path)
+            # itemId = output.get('itemId')
             
             # Convert PNGs to large-image format for compatibility
-            gc.post(f'/item/{itemId}/tiles')
-            girder_items.append((image, itemId))
-        except Exception as e:
-            print(f"Error uploading {image}: {e}")
+        #     gc.post(f'/item/{itemId}/tiles')
+        #     girder_items.append((image, itemId))
+        # except Exception as e:
+        #     print(f"Error uploading {image}: {e}")
     
     # Generate and upload annotation
     # json_data = generateAnnotationJSON(girder_items, box_coords_dict)

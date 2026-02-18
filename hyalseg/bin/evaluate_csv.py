@@ -34,14 +34,16 @@ def evaluateCSV(gc: GirderClient, item_id: str, csv_path: str, svs_file_path: st
                 if if_prediction_exists(pred_path, base_name, int(row[1])):
                     pred, cropped_item_name = load_prediction(pred_path, base_name, int(row[1]))
                     
-                    # Calculate hyalinosis metrics
-                    hyalinosis_area, total_artery_area, is_mask_complete = get_hyalinosis_area(pred)
+                    # Extract coordinates
+                    x1, y1, x2, y2 = int(row[2]), int(row[3]), int(row[4]), int(row[5])
+                    crop_width = x2 - x1
+                    crop_height = y2 - y1
+                    
+                    # Calculate hyalinosis metrics with original crop dimensions
+                    hyalinosis_area, total_artery_area, is_mask_complete = get_hyalinosis_area(pred, crop_width, crop_height)
                     hyalinosis_percentage = get_hyalinosis_percentage(hyalinosis_area, total_artery_area)
                     mean_thickness = calc_thickness(pred) if hyalinosis_area else 0
                     confidence = calculate_confidence(pred)
-                    
-                    # Extract coordinates
-                    x1, y1, x2, y2 = int(row[2]), int(row[3]), int(row[4]), int(row[5])
                     
                     logs.append([
                         idx,
@@ -89,17 +91,26 @@ def load_prediction(pred_path, basename, point_index):
     pred = (pred > 127).astype(np.uint8)
     return pred, item_png_name
 
-def get_hyalinosis_area(pred, area_threshold=100):
+def get_hyalinosis_area(pred, crop_width, crop_height, area_threshold=100):
     """
     Calculate hyalinosis area from prediction mask.
     Args:
-        pred: Binary prediction mask
+        pred: Binary prediction mask (resized to IMAGE_WIDTH x IMAGE_HEIGHT)
+        crop_width: Original crop width in pixels
+        crop_height: Original crop height in pixels
         area_threshold: Minimum area to consider valid
     Returns:
         tuple: (hyalinosis_area, total_artery_area, is_mask_complete)
     """
     contour_img = pred.copy()
     is_mask_complete = True
+    
+    # Calculate total artery area from original crop dimensions
+    total_artery_area = crop_width * crop_height
+    
+    # Calculate area scaling factor from 800x800 to original crop size
+    area_scale_factor = (crop_width / IMAGE_WIDTH) * (crop_height / IMAGE_HEIGHT)
+    
     try:
         contours, hierarchy = cv2.findContours(contour_img, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
         if len(contours) > 0:
@@ -109,9 +120,10 @@ def get_hyalinosis_area(pred, area_threshold=100):
             valid_areas = areas[areas > area_threshold]
             
             if len(valid_areas) > 0:
-                total_artery_area = np.sum(valid_areas)
-                # For hyalinosis, we sum all detected regions
-                hyalinosis_area = total_artery_area
+                # Sum detected hyalinosis areas in 800x800 space
+                hyalinosis_area_resized = np.sum(valid_areas)
+                # Scale back to original crop space
+                hyalinosis_area = hyalinosis_area_resized * area_scale_factor
                 return hyalinosis_area, total_artery_area, is_mask_complete
             else:
                 is_mask_complete = False
