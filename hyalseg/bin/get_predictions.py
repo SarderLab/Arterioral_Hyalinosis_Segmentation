@@ -1,6 +1,7 @@
 # Has model inference utilities for Hyalinosis Segmentation and functions to load model, run inference, and save predictions.
 
 import os
+import csv
 import time
 import numpy as np
 import cv2
@@ -13,7 +14,7 @@ from hyalseg.bin.utils import load_checkpoint_from_uid, get_pred, create_dir
 from hyalseg.models.efficientnet_unet import EfficientNetB2UNetAttention
 from hyalseg.models.dataset import HyalinosisDataset
 from hyalseg.utils import uploadHyalinosisAnnotations
-from hyalseg.config import IMAGE_WIDTH, IMAGE_HEIGHT
+from hyalseg.config import IMAGE_WIDTH, IMAGE_HEIGHT, PREDICTION_CONFIDENCE_FILENAME
 
 def get_device():
     """Get available device (CUDA or CPU)"""
@@ -41,6 +42,7 @@ def evaluate(gc, item_id, dataset_path, model_file_path, box_coords_dict, thresh
     """
     time_taken = []
     eval_count = 0
+    confidence_scores = {}
     device = get_device()
     
     # Load model
@@ -61,16 +63,29 @@ def evaluate(gc, item_id, dataset_path, model_file_path, box_coords_dict, thresh
             time_taken.append(time.time() - st)
             
             pred = get_pred(logit, method, threshold=threshold)
-            
+
             # Debug: Check if prediction has any positive values
             positive_pixels = torch.sum(pred > 0).item()
             print(f"Image {name}: {positive_pixels} positive pixels out of {pred.numel()}")
-            if save_overlays: 
+
+            # Real model confidence: mean predicted probability inside the
+            # segmented region, computed from the pre-threshold sigmoid output
+            # before it is discarded by binarization.
+            mask = pred.bool()
+            if mask.any():
+                confidence_scores[name] = round(logit[mask].mean().item(), 4)
+            else:
+                confidence_scores[name] = 0.0
+
+            if save_overlays:
                 save_path = save_prediction(pred, name, os.path.join(dataset_path, 'predictions'), box_coords_dict)
                 eval_count += 1
-    
+
     print(f"Time taken to evaluate {eval_count} images: {np.mean(time_taken):0.4f} seconds")
     print(f"Predictions saved at {save_path}")
+
+    if save_overlays and confidence_scores:
+        save_confidence_scores(confidence_scores, os.path.join(dataset_path, 'predictions'))
 
     # Upload annotations to DSA
     # uploadHyalinosisAnnotations(gc, item_id, dataset_path, box_coords_dict)
@@ -129,6 +144,24 @@ def create_overlay(image, mask, alpha=0.5):
     
     overlay = cv2.addWeighted(image, alpha, mask, (1 - alpha), 0)
     return overlay
+
+def save_confidence_scores(confidence_scores: dict, save_path: str):
+    """
+    Persist per-image model confidence (mean predicted probability inside the
+    segmented region) alongside the saved binary masks, since the raw
+    probability map is discarded once the mask is thresholded and written
+    to disk.
+    Args:
+        confidence_scores: Mapping of image name to confidence score
+        save_path: Directory containing the saved predictions
+    """
+    create_dir(save_path)
+    csv_path = os.path.join(save_path, PREDICTION_CONFIDENCE_FILENAME)
+    with open(csv_path, 'w', newline='') as f:
+        writer = csv.writer(f)
+        writer.writerow(['name', 'confidence'])
+        for name, confidence in confidence_scores.items():
+            writer.writerow([name, confidence])
 
 def save_prediction(logit, name, save_path, box_coords_dict: dict):
     """

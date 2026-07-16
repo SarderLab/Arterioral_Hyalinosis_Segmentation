@@ -23,6 +23,7 @@ TMPDIR_ENV_NAME = 'TMPDIR'
 # ============================================================================
 BBOX_INFO_FILE = 'box_coordinates.csv'
 RESULT_XLSX_FILENAME = 'hyalinosis_pipeline_results.xlsx'
+PREDICTION_CONFIDENCE_FILENAME = 'prediction_confidence.csv'
 
 # ============================================================================
 # FOLDER NAMES

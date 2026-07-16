@@ -6,7 +6,7 @@ import pandas as pd
 import numpy as np
 import cv2
 import skimage.morphology as skm
-from hyalseg.config import PREDICTIONS_FOLDER_NAME, RESULT_XLSX_FILENAME, HYALINOSIS_XLSX_COLNAMES, IMAGE_WIDTH, IMAGE_HEIGHT
+from hyalseg.config import PREDICTIONS_FOLDER_NAME, RESULT_XLSX_FILENAME, HYALINOSIS_XLSX_COLNAMES, IMAGE_WIDTH, IMAGE_HEIGHT, PREDICTION_CONFIDENCE_FILENAME
 from girder_client import GirderClient
 
 def evaluateCSV(gc: GirderClient, item_id: str, csv_path: str, svs_file_path: str, dataset_path: str) -> None:
@@ -24,7 +24,8 @@ def evaluateCSV(gc: GirderClient, item_id: str, csv_path: str, svs_file_path: st
     pred_path = os.path.join(dataset_path, PREDICTIONS_FOLDER_NAME)
     item_name = os.path.basename(svs_file_path)
     base_name = os.path.splitext(item_name)[0]
-    
+    confidence_scores = load_confidence_scores(pred_path)
+
     try:
         with open(csv_path, 'r') as csvfile:
             reader = csv.reader(csvfile)
@@ -43,7 +44,7 @@ def evaluateCSV(gc: GirderClient, item_id: str, csv_path: str, svs_file_path: st
                     hyalinosis_area, total_artery_area, is_mask_complete = get_hyalinosis_area(pred, crop_width, crop_height)
                     hyalinosis_percentage = get_hyalinosis_percentage(hyalinosis_area, total_artery_area)
                     mean_thickness = calc_thickness(pred) if hyalinosis_area else 0
-                    confidence = calculate_confidence(pred)
+                    confidence = confidence_scores.get(cropped_item_name, "N/A")
                     
                     logs.append([
                         idx,
@@ -69,6 +70,24 @@ def evaluateCSV(gc: GirderClient, item_id: str, csv_path: str, svs_file_path: st
         print(f"Results saved and uploaded: {save_path}")
     except Exception as e:
         raise e
+
+def load_confidence_scores(pred_path):
+    """
+    Load per-image model confidence scores written during inference
+    (mean predicted probability inside the segmented region, computed
+    before the probability map was discarded by binarization).
+    Args:
+        pred_path: Directory containing the saved predictions
+    Returns:
+        dict: Mapping of image name to confidence score
+    """
+    confidence_path = os.path.join(pred_path, PREDICTION_CONFIDENCE_FILENAME)
+    if not os.path.exists(confidence_path):
+        return {}
+    with open(confidence_path, 'r') as f:
+        reader = csv.reader(f)
+        next(reader)  # Skip header
+        return {name: float(confidence) for name, confidence in reader}
 
 def get_hyalinosis_percentage(hyalinosis_area, total_area):
     """Calculate hyalinosis percentage"""
@@ -155,18 +174,3 @@ def calc_thickness(img):
     thickness_vals = thickness_vals[skeleton != 0]
     
     return round(2 * np.mean(thickness_vals), 4) if len(thickness_vals) > 0 else 0
-
-def calculate_confidence(pred):
-    """
-    Calculate prediction confidence score.
-    Args:
-        pred: Binary prediction mask   
-    Returns:
-        float: Confidence score
-    """
-    total_pixels = pred.shape[0] * pred.shape[1]
-    positive_pixels = np.sum(pred > 0)
-    
-    if positive_pixels > 0:
-        return round(positive_pixels / total_pixels, 4)
-    return 0.0
