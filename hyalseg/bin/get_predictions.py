@@ -3,6 +3,7 @@
 import os
 import csv
 import time
+import logging
 import numpy as np
 import cv2
 import torch
@@ -16,9 +17,23 @@ from hyalseg.models.dataset import HyalinosisDataset
 from hyalseg.utils import uploadHyalinosisAnnotations
 from hyalseg.config import IMAGE_WIDTH, IMAGE_HEIGHT, PREDICTION_CONFIDENCE_FILENAME
 
-def get_device():
-    """Get available device (CUDA or CPU)"""
-    return torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+logger = logging.getLogger(__name__)
+
+def get_device(require_gpu: bool = False):
+    """
+    Get available device (CUDA or CPU).
+    Args:
+        require_gpu: If True and CUDA is unavailable, raise instead of
+            silently falling back to CPU (GPU/CPU float ops aren't
+            bit-identical, so a silent fallback causes run-to-run metric drift).
+    """
+    if torch.cuda.is_available():
+        logger.info(f"Using GPU for inference: {torch.cuda.get_device_name(0)}")
+        return torch.device('cuda')
+    if require_gpu:
+        raise RuntimeError("require_gpu was set but CUDA is not available on this machine/container.")
+    logger.info("CUDA not available; falling back to CPU for inference")
+    return torch.device('cpu')
 
 def get_model(device, learning_rate, file_path):
     """
@@ -36,14 +51,16 @@ def get_model(device, learning_rate, file_path):
     model, optimizer, metrics = load_checkpoint_from_uid(model, optimizer, file_path=file_path)
     return model, optimizer,metrics
 
-def evaluate(gc, item_id, dataset_path, model_file_path, box_coords_dict, threshold=0.5, save_overlays=True, method='basic'):
+def evaluate(gc, item_id, dataset_path, model_file_path, box_coords_dict, threshold=0.5, save_overlays=True, method='basic', require_gpu=False):
     """
     Run inference on cropped artery images.
+    Args:
+        require_gpu: If True, raise instead of silently falling back to CPU when CUDA is unavailable.
     """
     time_taken = []
     eval_count = 0
     confidence_scores = {}
-    device = get_device()
+    device = get_device(require_gpu=require_gpu)
     
     # Load model
     model, optim, metrics = get_model(device, learning_rate=1e-4, file_path=model_file_path)
@@ -51,8 +68,8 @@ def evaluate(gc, item_id, dataset_path, model_file_path, box_coords_dict, thresh
     
     # Load dataset
     dataset = HyalinosisDataset(os.path.join(dataset_path, 'images'))
-    print(f"Evaluation dataset {dataset.uid} loaded with {len(dataset)} images")
-    
+    logger.info(f"Evaluation dataset '{dataset.uid}' loaded with {len(dataset)} image(s) from '{dataset_path}'")
+
     with torch.no_grad():
         for idx, (image, name) in enumerate(dataset):
             image = image.to(device).float().unsqueeze(0)
@@ -66,7 +83,7 @@ def evaluate(gc, item_id, dataset_path, model_file_path, box_coords_dict, thresh
 
             # Debug: Check if prediction has any positive values
             positive_pixels = torch.sum(pred > 0).item()
-            print(f"Image {name}: {positive_pixels} positive pixels out of {pred.numel()}")
+            logger.info(f"Image '{name}': {positive_pixels} positive pixels out of {pred.numel()}")
 
             # Real model confidence: mean predicted probability inside the
             # segmented region, computed from the pre-threshold sigmoid output
@@ -81,8 +98,9 @@ def evaluate(gc, item_id, dataset_path, model_file_path, box_coords_dict, thresh
                 save_path = save_prediction(pred, name, os.path.join(dataset_path, 'predictions'), box_coords_dict)
                 eval_count += 1
 
-    print(f"Time taken to evaluate {eval_count} images: {np.mean(time_taken):0.4f} seconds")
-    print(f"Predictions saved at {save_path}")
+    logger.info(f"Evaluated {eval_count} image(s) in {np.sum(time_taken):0.4f}s (avg {np.mean(time_taken):0.4f}s/image)")
+    if save_overlays:
+        logger.info(f"Predictions saved at '{save_path}'")
 
     if save_overlays and confidence_scores:
         save_confidence_scores(confidence_scores, os.path.join(dataset_path, 'predictions'))
@@ -90,12 +108,24 @@ def evaluate(gc, item_id, dataset_path, model_file_path, box_coords_dict, thresh
     # Upload annotations to DSA
     # uploadHyalinosisAnnotations(gc, item_id, dataset_path, box_coords_dict)
     
+    upload_folder = 'predictions'
+
     # Generate overlays if requested
     if save_overlays:
-        print(f"Predictions saved at {os.path.join(dataset_path, 'predictions')}")
         overlay_files = generate_overlays(dataset_path)
-        print(f"Generated overlays: {overlay_files}")
-        uploadHyalinosisAnnotations(gc, item_id, dataset_path, box_coords_dict)
+        logger.info(f"Generated {len(overlay_files) if overlay_files else 0} overlay(s): {overlay_files}")
+        if overlay_files:
+            upload_folder = 'overlays'
+
+    # Upload overlays (preferred) or fallback to masks. Both are aligned to
+    # the same crop bbox dimensions as raw crops.
+    uploadHyalinosisAnnotations(
+        gc,
+        item_id,
+        dataset_path,
+        box_coords_dict,
+        upload_folder=upload_folder
+    )
 
 def generate_overlays(dataset_path):
     """
@@ -104,30 +134,37 @@ def generate_overlays(dataset_path):
         dataset_path: Path to dataset directory
     """
     create_dir(os.path.join(dataset_path, 'overlays'))
-    if len(os.listdir(os.path.join(dataset_path, 'images'))) != len(os.listdir(os.path.join(dataset_path, 'predictions'))):
-        print("Images and predictions count mismatch. Skipping overlay generation...")
+    image_list = [f for f in os.listdir(os.path.join(dataset_path, 'images')) if f.endswith('.webp')]
+    prediction_list = [f for f in os.listdir(os.path.join(dataset_path, 'predictions')) if f.endswith('.webp')]
+    common_files = sorted(set(image_list) & set(prediction_list))
+    if not common_files:
+        logger.warning("No matching image/prediction pairs found; skipping overlay generation")
         return
-    image_list = os.listdir(os.path.join(dataset_path, 'images'))
     try:
         created_overlays = []
-        for file in image_list:
+        for file in common_files:
             image = cv2.imread(os.path.join(dataset_path, 'images', file), cv2.IMREAD_COLOR)
-            image = cv2.resize(image, (IMAGE_WIDTH, IMAGE_HEIGHT), interpolation=cv2.INTER_AREA)
             pred = cv2.imread(os.path.join(dataset_path, 'predictions', file), cv2.IMREAD_GRAYSCALE)
-            pred = cv2.resize(pred, (IMAGE_WIDTH, IMAGE_HEIGHT), interpolation=cv2.INTER_AREA)
+
+            if image is None or pred is None:
+                logger.warning(f"Skipping overlay for '{file}': failed to load image or prediction from disk.")
+                continue
+
+            # Ensure mask and raw crop have identical size for pixel-perfect alignment.
+            if pred.shape[:2] != image.shape[:2]:
+                pred = cv2.resize(pred, (image.shape[1], image.shape[0]), interpolation=cv2.INTER_NEAREST)
 
             overlay = create_overlay(image, pred)
-            file = cv2.imwrite(os.path.join(dataset_path, 'overlays', file), overlay)
-            print(f"Overlay saved: {file}")
-            created_overlays.append(file)
-        print(f"Overlays generated at {os.path.join(dataset_path, 'overlays')}")
-        print(f'overlays: {created_overlays}')
-        print(f"Generated {len(created_overlays)} overlays.")
-        print("All overlays generated successfully.")
+            is_saved = cv2.imwrite(os.path.join(dataset_path, 'overlays', file), overlay)
+            if is_saved:
+                created_overlays.append(file)
+            else:
+                logger.warning(f"Failed to save overlay for '{file}'")
+        logger.info(f"Generated {len(created_overlays)}/{len(common_files)} overlay(s) at '{os.path.join(dataset_path, 'overlays')}': {created_overlays}")
         return created_overlays
 
     except Exception as e:
-        print(f"Error generating overlays: {e}")
+        logger.error(f"Error generating overlays: {e}", exc_info=True)
 
 def create_overlay(image, mask, alpha=0.5):
     """
@@ -139,10 +176,15 @@ def create_overlay(image, mask, alpha=0.5):
     Returns:
         numpy.ndarray: Overlay image
     """
-    if len(mask.shape) == 2:
-        mask = cv2.cvtColor(mask, cv2.COLOR_GRAY2BGR)
-    
-    overlay = cv2.addWeighted(image, alpha, mask, (1 - alpha), 0)
+    if len(mask.shape) == 3:
+        mask = cv2.cvtColor(mask, cv2.COLOR_BGR2GRAY)
+
+    overlay = image.copy()
+    mask_pixels = mask > 0
+    if np.any(mask_pixels):
+        color_layer = np.full_like(image, (90, 200, 60))  # Green mask overlay (BGR)
+        blended = cv2.addWeighted(image, 1 - alpha, color_layer, alpha, 0)
+        overlay[mask_pixels] = blended[mask_pixels]
     return overlay
 
 def save_confidence_scores(confidence_scores: dict, save_path: str):
@@ -189,4 +231,5 @@ def save_prediction(logit, name, save_path, box_coords_dict: dict):
         cv2.imwrite(os.path.join(save_path, name), logit_resized)
         return save_path
     except Exception as e:
-        print(f"Error saving prediction {name}: {e}")
+        logger.error(f"Error saving prediction '{name}' to '{save_path}': {e}", exc_info=True)
+        return None

@@ -13,7 +13,8 @@ def get_annotation_id(gc, item_id, annotation_name):
     Returns:
         str: Annotation ID
     """
-    annotations = gc.get(f'annotation', parameters={'itemId': item_id.strip()})
+    # limit=0 tells Girder to return all results, unbounded by its default page size.
+    annotations = gc.get(f'annotation', parameters={'itemId': item_id.strip(), 'limit': 0})
     for annotation in annotations:
         if annotation['annotation']['name'].strip().lower() == annotation_name.strip().lower():
             return annotation['_id']

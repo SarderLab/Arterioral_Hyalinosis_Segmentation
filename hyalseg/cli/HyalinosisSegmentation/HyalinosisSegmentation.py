@@ -9,9 +9,18 @@ and calculates quantitative metrics.
 import os
 import csv
 import sys
+import logging
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="[%(asctime)s] %(levelname)s %(name)s: %(message)s",
+    stream=sys.stdout,
+)
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 
+import cv2
+import numpy as np
 import girder_client
 from ctk_cli import CLIArgumentParser
 
@@ -35,6 +44,27 @@ from hyalseg.config import (
     BBOX_INFO_FILE,
     IMAGES_FOLDER_NAME
 )
+
+logger = logging.getLogger(__name__)
+
+def get_polygon_axis_lengths(polygon: Polygon):
+    """
+    Compute the major and minor axis lengths (raw px) of a polygon's
+    best-fit ellipse (least-squares fit via cv2.fitEllipse), matching the
+    moment-based Major/Minor Axis Length convention. Falls back to the
+    minimum-area bounding rectangle for degenerate polygons with fewer than
+    5 exterior points, since fitEllipse requires at least 5.
+    Args:
+        polygon: Shapely Polygon (artery cross-section boundary)
+    Returns:
+        tuple: (major_axis_length, minor_axis_length) in pixels
+    """
+    coords = np.array(polygon.exterior.coords, dtype=np.float32)
+    if len(coords) < 5:
+        (_, _), (w, h), _ = cv2.minAreaRect(coords)
+        return max(w, h), min(w, h)
+    (_, _), (d1, d2), _ = cv2.fitEllipse(coords)
+    return max(d1, d2), min(d1, d2)
 
 def process_csv_and_generate_crops(
     gc: girder_client.GirderClient,
@@ -93,24 +123,40 @@ def process_csv_and_generate_crops(
                 output_cropped_path = os.path.join(dataset_dir, IMAGES_FOLDER_NAME, f"{base_filename}_cropped_artery.webp")
 
                 xmin, ymin, xmax, ymax = save_cropped_artery_image(svs_file_path, closest_artery_poly, output_cropped_path, save_flag, margin=artery_margin)
-                box_coords.append([item_name, point_index, xmin, ymin, xmax, ymax])
+                # True annotated artery cross-section area, as opposed to the
+                # padded rectangular crop bbox (xmax-xmin)*(ymax-ymin) below.
+                artery_polygon_area = closest_artery_poly.area
+                # Major/minor axis length (raw px) of the polygon's minimum-area
+                # bounding rectangle, matching itseg's Major/Minor Axis Length columns.
+                major_axis_length, minor_axis_length = get_polygon_axis_lengths(closest_artery_poly)
+                # Exterior boundary coords in original WSI space, flattened to
+                # "x1,y1;x2,y2;..." so they round-trip through the plain-text
+                # bbox CSV alongside the scalar columns.
+                polygon_coords_str = ";".join(
+                    f"{x:.2f},{y:.2f}" for x, y in closest_artery_poly.exterior.coords
+                )
+                box_coords.append([item_name, point_index, xmin, ymin, xmax, ymax, artery_polygon_area, major_axis_length, minor_axis_length, polygon_coords_str])
                 box_coords_dict[f"{base_filename}_cropped_artery.webp"] = {
                     "xmin": xmin,
                     "ymin": ymin,
                     "xmax":xmax,
-                    "ymax":ymax
+                    "ymax":ymax,
+                    "artery_polygon_area_pix2": artery_polygon_area,
+                    "major_axis_length_pix": major_axis_length,
+                    "minor_axis_length_pix": minor_axis_length,
+                    "artery_polygon_coords": list(closest_artery_poly.exterior.coords)
                 }
             else:
-                print(f"No artery found close to the point at index {point_index} for item {item_name}.")
+                logger.warning(f"No artery found close to the point at index {point_index} for item '{item_name}' (item {item_id}).")
 
     except ValueError as e:
-        print(f"Error processing {item_id}: {e}")
+        logger.error(f"Error processing item {item_id} ('{item_name}'): {e}", exc_info=True)
 
     # Write box coordinates to CSV
     output_csv_path = os.path.join(dataset_dir,BBOX_INFO_FILE)
     with open(output_csv_path, mode='w', newline='') as file:
         writer = csv.writer(file)
-        writer.writerow(['Slide Name', 'Cropped Artery Index', 'Xmin', 'Ymin', 'Xmax', 'Ymax'])
+        writer.writerow(['Slide Name', 'Cropped Artery Index', 'Xmin', 'Ymin', 'Xmax', 'Ymax', 'Artery Polygon Area (pix2)', 'Major Axis Length', 'Minor Axis Length', 'Artery Polygon Coords'])
         writer.writerows(box_coords)
     return output_csv_path, box_coords_dict
 
@@ -151,7 +197,8 @@ if __name__ == '__main__':
     )
     
     # Run model inference
-    evaluate(gc, ip_img_itemId, dataset_dir, model_file_path=model_file_path, box_coords_dict=box_coords_dict)
+    require_gpu = bool(getattr(args, 'require_gpu', False))
+    evaluate(gc, ip_img_itemId, dataset_dir, model_file_path=model_file_path, box_coords_dict=box_coords_dict, require_gpu=require_gpu)
     
     # Calculate metrics and upload results
     evaluateCSV(gc, ip_img_itemId, output_csv_path, svs_file_path, dataset_dir)

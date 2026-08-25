@@ -1,9 +1,12 @@
 # Has file download and validation utilities for Hyalinosis Segmentation and also functions to validate annotations and download required files from DSA.
 
+import logging
 from girder_client import GirderClient
 from typing import List
 from hyalseg.config import DEFAULT_ANNOTATIONS_REQ
 from hyalseg.utils import get_local_file_path, get_file_name, getFiles
+
+logger = logging.getLogger(__name__)
 
 def check_annotations(annotation_list: List[str], gc: GirderClient, item_id: str) -> bool:
     """
@@ -19,12 +22,13 @@ def check_annotations(annotation_list: List[str], gc: GirderClient, item_id: str
         raise ValueError("Please provide at least one annotation file to verify")
     
     annotation_endpoint = 'annotation'
-    response = gc.get(annotation_endpoint, parameters={'itemId': item_id})
+    # limit=0 tells Girder to return all results, unbounded by its default page size.
+    response = gc.get(annotation_endpoint, parameters={'itemId': item_id, 'limit': 0})
     annotations = [annotation['annotation']['name'].strip().lower() for annotation in response]
     
     for annotationName in annotation_list:
         if annotationName.lower() not in annotations:
-            print(f'Annotation {annotationName} is not present on the slide. Please upload it and try again')
+            logger.warning(f"Annotation '{annotationName}' is not present on the slide (item {item_id}). Please upload it and try again")
             return False
     return True
 

@@ -2,12 +2,16 @@
 
 import os
 import csv
+import logging
 import pandas as pd
 import numpy as np
 import cv2
 import skimage.morphology as skm
+from shapely.geometry import Polygon
 from hyalseg.config import PREDICTIONS_FOLDER_NAME, RESULT_XLSX_FILENAME, HYALINOSIS_XLSX_COLNAMES, IMAGE_WIDTH, IMAGE_HEIGHT, PREDICTION_CONFIDENCE_FILENAME
 from girder_client import GirderClient
+
+logger = logging.getLogger(__name__)
 
 def evaluateCSV(gc: GirderClient, item_id: str, csv_path: str, svs_file_path: str, dataset_path: str) -> None:
     """
@@ -25,12 +29,14 @@ def evaluateCSV(gc: GirderClient, item_id: str, csv_path: str, svs_file_path: st
     item_name = os.path.basename(svs_file_path)
     base_name = os.path.splitext(item_name)[0]
     confidence_scores = load_confidence_scores(pred_path)
+    logger.info(f"Starting results evaluation for '{item_name}' using bounding-box CSV '{csv_path}'")
 
     try:
         with open(csv_path, 'r') as csvfile:
             reader = csv.reader(csvfile)
             next(reader)  # Skip header
             data = list(reader)
+            logger.info(f"Loaded {len(data)} bounding-box rows for '{item_name}'")
             for row in data:
                 if if_prediction_exists(pred_path, base_name, int(row[1])):
                     pred, cropped_item_name = load_prediction(pred_path, base_name, int(row[1]))
@@ -39,25 +45,50 @@ def evaluateCSV(gc: GirderClient, item_id: str, csv_path: str, svs_file_path: st
                     x1, y1, x2, y2 = int(row[2]), int(row[3]), int(row[4]), int(row[5])
                     crop_width = x2 - x1
                     crop_height = y2 - y1
-                    
+                    # Real annotated artery cross-section area (Shapely polygon .area),
+                    # as opposed to total_artery_area below which is the padded crop
+                    # bbox (crop_width * crop_height). Older bbox CSVs without this
+                    # column still parse fine.
+                    artery_polygon_area = float(row[6]) if len(row) > 6 else "N/A"
+                    # Major/minor axis length (raw px) of the artery polygon's
+                    # minimum-area bounding rectangle. Absent in bbox CSVs from
+                    # before this rollout.
+                    major_axis_length = float(row[7]) if len(row) > 7 else "N/A"
+                    minor_axis_length = float(row[8]) if len(row) > 8 else "N/A"
+                    # Artery polygon exterior coords in original WSI space, as
+                    # written by HyalinosisSegmentation.py ("x1,y1;x2,y2;...").
+                    # Absent in bbox CSVs from before this rollout.
+                    polygon_coords_str = row[9] if len(row) > 9 else ""
+
                     # Calculate hyalinosis metrics with original crop dimensions
                     hyalinosis_area, total_artery_area, is_mask_complete = get_hyalinosis_area(pred, crop_width, crop_height)
                     hyalinosis_percentage = get_hyalinosis_percentage(hyalinosis_area, total_artery_area)
                     mean_thickness = calc_thickness(pred) if hyalinosis_area else 0
+                    circumferential_coverage = get_circumferential_coverage(
+                        pred, polygon_coords_str, x1, y1, crop_width, crop_height
+                    )
                     confidence = confidence_scores.get(cropped_item_name, "N/A")
-                    
+                    predicted_item_name = cropped_item_name.replace(
+                        '_cropped_artery.webp', '_predicted_artery_image.webp'
+                    )
+
                     logs.append([
                         idx,
                         item_name,
                         cropped_item_name,
+                        predicted_item_name,
                         int(row[1]),
                         x1, y1, x2, y2,
                         hyalinosis_area if hyalinosis_area else "N/A",
                         hyalinosis_percentage,
                         total_artery_area if total_artery_area else "N/A",
+                        artery_polygon_area,
                         mean_thickness,
                         is_mask_complete,
-                        confidence
+                        confidence,
+                        major_axis_length,
+                        minor_axis_length,
+                        circumferential_coverage
                     ])
                     idx += 1
         # Save to Excel
@@ -67,8 +98,9 @@ def evaluateCSV(gc: GirderClient, item_id: str, csv_path: str, svs_file_path: st
 
         # Upload to DSA
         gc.uploadFileToItem(itemId=item_id, filepath=save_path)
-        print(f"Results saved and uploaded: {save_path}")
+        logger.info(f"Results saved and uploaded: {save_path}")
     except Exception as e:
+        logger.error(f"Failed to evaluate results for '{item_name}' (item {item_id}): {e}", exc_info=True)
         raise e
 
 def load_confidence_scores(pred_path):
@@ -152,7 +184,7 @@ def get_hyalinosis_area(pred, crop_width, crop_height, area_threshold=100):
             return None, None, is_mask_complete
             
     except Exception as e:
-        print(f"Error calculating areas: {e}")
+        logger.error(f"Error calculating hyalinosis areas: {e}", exc_info=True)
         return None, None, False
 
 def calc_thickness(img):
@@ -172,5 +204,100 @@ def calc_thickness(img):
     
     thickness_vals = cv2.multiply(distance, skeleton)
     thickness_vals = thickness_vals[skeleton != 0]
-    
+
     return round(2 * np.mean(thickness_vals), 4) if len(thickness_vals) > 0 else 0
+
+def parse_polygon_coords(polygon_coords_str):
+    """
+    Parse the "x1,y1;x2,y2;..." exterior-coords string written by
+    HyalinosisSegmentation.py back into a list of (x, y) tuples in original
+    WSI space.
+    Args:
+        polygon_coords_str: Semicolon/comma-encoded coordinate string
+    Returns:
+        list[tuple[float, float]] or None if unparseable / degenerate
+    """
+    if not polygon_coords_str:
+        return None
+    try:
+        pts = []
+        for pair in polygon_coords_str.split(";"):
+            if not pair:
+                continue
+            x_str, y_str = pair.split(",")
+            pts.append((float(x_str), float(y_str)))
+        return pts if len(pts) >= 3 else None
+    except (ValueError, IndexError):
+        return None
+
+def get_circumferential_coverage(pred, polygon_coords_str, crop_x1, crop_y1, crop_width, crop_height,
+                                   n_buckets=360, radial_band_px=15):
+    """
+    Fraction of the 360 degrees around the lumen centroid for which hyaline
+    mask pixels are present within a radial band of the lumen boundary. This
+    is distinct from area coverage: a thin ring all the way around scores
+    high here even though its area fraction is small, and a thick one-sided
+    patch scores low here even though its area fraction can be large.
+    Args:
+        pred: Binary hyaline prediction mask, already resized to
+            IMAGE_WIDTH x IMAGE_HEIGHT (same space load_prediction produces)
+        polygon_coords_str: Artery/lumen polygon exterior coords in original
+            WSI pixel space, as written to the bbox CSV
+        crop_x1, crop_y1: Crop origin (Xmin, Ymin) in original WSI space,
+            i.e. the offset the polygon must be shifted by before scaling
+        crop_width, crop_height: Original crop dimensions in WSI pixels,
+            i.e. the scale factor between WSI space and the resized
+            IMAGE_WIDTH x IMAGE_HEIGHT mask space
+        n_buckets: Number of angle buckets spanning 360 degrees
+        radial_band_px: Radial tolerance (in original WSI pixels) around the
+            lumen boundary within which hyaline pixels count toward coverage
+    Returns:
+        float: Circumferential coverage percentage (0-100), or "N/A" if the
+            lumen polygon is missing/degenerate
+    """
+    try:
+        pts = parse_polygon_coords(polygon_coords_str)
+        if pts is None or crop_width <= 0 or crop_height <= 0:
+            return "N/A"
+
+        scale_x = IMAGE_WIDTH / crop_width
+        scale_y = IMAGE_HEIGHT / crop_height
+        # Reproject lumen polygon from original WSI space into the same
+        # resized mask space as `pred` (crop origin subtracted, then scaled).
+        reproj = [((x - crop_x1) * scale_x, (y - crop_y1) * scale_y) for x, y in pts]
+        polygon = Polygon(reproj)
+        if not polygon.is_valid or polygon.area == 0:
+            polygon = polygon.buffer(0)
+        if polygon.is_empty or polygon.area == 0:
+            return "N/A"
+
+        centroid = polygon.centroid
+        cx, cy = centroid.x, centroid.y
+
+        # Rasterize the lumen boundary and dilate it into a radial band,
+        # scaled into mask space same as the polygon itself.
+        boundary_mask = np.zeros(pred.shape[:2], dtype=np.uint8)
+        exterior = np.asarray(polygon.exterior.coords, dtype=np.int32).reshape(-1, 1, 2)
+        cv2.polylines(boundary_mask, [exterior], isClosed=True, color=1, thickness=1)
+
+        avg_scale = (scale_x + scale_y) / 2.0
+        band_radius = max(1, int(round(radial_band_px * avg_scale)))
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * band_radius + 1, 2 * band_radius + 1))
+        band_mask = cv2.dilate(boundary_mask, kernel)
+
+        hyaline_mask = (pred > 0).astype(np.uint8)
+        restricted = hyaline_mask & band_mask
+
+        ys, xs = np.nonzero(restricted)
+        if len(xs) == 0:
+            return 0.0
+
+        angles = np.degrees(np.arctan2(ys - cy, xs - cx)) % 360
+        bucket_width = 360.0 / n_buckets
+        buckets = np.minimum((angles / bucket_width).astype(int), n_buckets - 1)
+        covered_buckets = np.unique(buckets)
+
+        return round(100.0 * len(covered_buckets) / n_buckets, 4)
+    except Exception as e:
+        logger.error(f"Error calculating circumferential coverage: {e}", exc_info=True)
+        return "N/A"

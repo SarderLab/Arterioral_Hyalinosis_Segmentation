@@ -41,6 +41,7 @@ HYALINOSIS_XLSX_COLNAMES = [
     'Sr No',
     'Slide Name',
     'Cropped Artery Name',
+    'Predicted Artery Name',
     'Cropped Artery Index',
     'Xmin',
     'Ymin',
@@ -49,9 +50,13 @@ HYALINOSIS_XLSX_COLNAMES = [
     'Hyalinosis Area (pixÂ²)',
     'Hyalinosis Percentage (%)',
     'Total Artery Area (pixÂ²)',
+    'Artery Polygon Area (pixÂ²)',
     'Mean Hyalinosis Thickness (pix)',
     'isMaskComplete',
-    'Prediction Confidence'
+    'Prediction Confidence',
+    'Major Axis Length',
+    'Minor Axis Length',
+    'Circumferential Coverage (%)'
 ]
 
 # ============================================================================
