@@ -3,37 +3,26 @@ import cv2
 import tiffslide
 from shapely.geometry import Point, Polygon
 
-def get_annotation_id(gc, item_id, annotation_name):
+# retire-girder-dependency: get_annotation_id + get_annotation_elements used to be two Girder
+# round-trips (list all annotations, then fetch one by ID). Since storage_client.get_annotations()
+# already returns each layer's elements inline, this collapses to one lookup against the
+# already-fetched list the caller passes in, no second client call needed.
+def get_annotation_elements_by_name(annotations, annotation_name):
     """
-    Get the annotation ID for a given annotation name.
+    Get annotation elements for a given annotation name from an already-fetched annotation list.
     Args:
-        gc: Girder client
-        item_id: Item ID of the WSI
+        annotations: this item's annotations, from storage_client.get_annotations()
         annotation_name: Name of the annotation to find
-    Returns:
-        str: Annotation ID
-    """
-    # limit=0 tells Girder to return all results, unbounded by its default page size.
-    annotations = gc.get(f'annotation', parameters={'itemId': item_id.strip(), 'limit': 0})
-    for annotation in annotations:
-        if annotation['annotation']['name'].strip().lower() == annotation_name.strip().lower():
-            return annotation['_id']
-    raise ValueError(f"Annotation with name '{annotation_name}' not found for item ID {item_id}.")
-
-def get_annotation_elements(gc, annotation_id):
-    """
-    Get annotation elements from an annotation ID.
-    Args:
-        gc: Girder client
-        annotation_id: ID of the annotation
     Returns:
         list: List of annotation elements
     """
-    annotation = gc.get(f'annotation/{annotation_id}')
-    if 'elements' in annotation['annotation']:
-        return annotation['annotation']['elements']
-    else:
-        raise ValueError(f"'elements' key not found in annotation with ID {annotation_id}")
+    for annotation in annotations:
+        if annotation['annotation']['name'].strip().lower() == annotation_name.strip().lower():
+            elements = annotation['annotation'].get('elements')
+            if elements is None:
+                raise ValueError(f"'elements' key not found in annotation '{annotation_name}'")
+            return elements
+    raise ValueError(f"Annotation with name '{annotation_name}' not found.")
 
 def process_point_annotation_elements(elements):
     """

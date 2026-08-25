@@ -25,10 +25,9 @@ setup(
     },
     include_package_data=True,
     install_requires=[
-        # Girder/DSA integration
-        'girder-client',
-        'girder-slicer-cli-web',
-        'ctk-cli',
+        # retire-girder-dependency: girder-client/girder-slicer-cli-web/ctk-cli dropped —
+        # I/O now goes through storage_client.py (StorageClient) against the first-party storage API
+        'requests',
         # Scientific packages
         'numpy',
         'pandas',

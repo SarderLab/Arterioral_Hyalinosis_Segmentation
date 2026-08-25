@@ -9,15 +9,14 @@ import cv2
 import skimage.morphology as skm
 from shapely.geometry import Polygon
 from hyalseg.config import PREDICTIONS_FOLDER_NAME, RESULT_XLSX_FILENAME, HYALINOSIS_XLSX_COLNAMES, IMAGE_WIDTH, IMAGE_HEIGHT, PREDICTION_CONFIDENCE_FILENAME
-from girder_client import GirderClient
 
 logger = logging.getLogger(__name__)
 
-def evaluateCSV(gc: GirderClient, item_id: str, csv_path: str, svs_file_path: str, dataset_path: str) -> None:
+def evaluateCSV(client, item_id: str, csv_path: str, svs_file_path: str, dataset_path: str) -> None:
     """
     Generate results CSV with hyalinosis metrics.
     Args:
-        gc: Girder client object
+        client: storage_client.StorageClient
         item_id: Item ID of the SVS image
         csv_path: CSV file with bounding box info
         svs_file_path: Local path to SVS image
@@ -96,8 +95,8 @@ def evaluateCSV(gc: GirderClient, item_id: str, csv_path: str, svs_file_path: st
         save_path = os.path.join(dataset_path, RESULT_XLSX_FILENAME)
         log_df.to_excel(save_path, index=False)
 
-        # Upload to DSA
-        gc.uploadFileToItem(itemId=item_id, filepath=save_path)
+        # Upload to first-party storage
+        client.upload_result_file(item_id, os.path.basename(save_path), save_path)
         logger.info(f"Results saved and uploaded: {save_path}")
     except Exception as e:
         logger.error(f"Failed to evaluate results for '{item_name}' (item {item_id}): {e}", exc_info=True)

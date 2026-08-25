@@ -75,15 +75,15 @@ WORKDIR $hyalseg_path/hyalseg/cli
 ENV PYTHONPATH="/hyalseg"
 LABEL entry_path=$hyalseg_path/hyalseg/cli
 
-# Test the plugin
-RUN python -m slicer_cli_web.cli_list_entrypoint --list_cli
-RUN python -m slicer_cli_web.cli_list_entrypoint HyalinosisSegmentation --help
+# retire-girder-dependency: no more slicer_cli_web CLI-XML entrypoint to smoke-test at build time;
+# import the rewritten entrypoint's dependencies instead so a broken dependency combination still
+# fails the build the same way the old check did
+RUN python -c "import torch, cv2, tiffslide, shapely, requests"
 
-# Debug import time
-RUN python -X importtime HyalinosisSegmentation/HyalinosisSegmentation.py --help
-
-# Set entrypoint
-ENTRYPOINT ["python", "-m", "slicer_cli_web.cli_list_entrypoint"]
+# Set entrypoint — env vars (ITEM_ID, STORAGE_API_URL, JOB_AUTH_TOKEN, MODEL_ID,
+# ARTERY_CROPPING_MARGIN, REQUIRE_GPU) replace the old CLI-XML flags, so this runs the entrypoint
+# script directly instead of going through slicer_cli_web.cli_list_entrypoint.
+ENTRYPOINT ["python", "HyalinosisSegmentation/HyalinosisSegmentation.py"]
 
 
 # pip install --no-cache-dir "tifffile==2023.4.12" && \

@@ -21,14 +21,11 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")
 
 import cv2
 import numpy as np
-import girder_client
-from ctk_cli import CLIArgumentParser
 
 from shapely.geometry import Polygon
 from hyalseg.bin.download_files import check_and_download_files
 from hyalseg.bin.artery_cropping import (
-    get_annotation_id,
-    get_annotation_elements, 
+    get_annotation_elements_by_name,
     process_point_annotation_elements,
     process_annotation_elements,
     find_closest_artery_to_point,
@@ -37,7 +34,7 @@ from hyalseg.bin.artery_cropping import (
 from hyalseg.bin.get_predictions import evaluate
 from hyalseg.bin.evaluate_csv import evaluateCSV
 from hyalseg.bin.utils import create_dir
-from hyalseg.utils import getItemId, get_local_file_path
+from hyalseg.storage_client import StorageClient
 from hyalseg.config import (
     POINT_ANNOTATION_NAME,
     ARTERY_POLYGON_ANNOTATION_NAME,
@@ -67,7 +64,7 @@ def get_polygon_axis_lengths(polygon: Polygon):
     return max(d1, d2), min(d1, d2)
 
 def process_csv_and_generate_crops(
-    gc: girder_client.GirderClient,
+    annotations: list,
     svs_file_path: str,
     item_id: str,
     dataset_dir: str,
@@ -84,17 +81,17 @@ def process_csv_and_generate_crops(
     3. For each point, finds the closest artery polygon
     4. Crops the artery region with specified margin
     5. Saves bounding box coordinates for later reconstruction
-    
+
     Args:
-        gc: Authenticated Girder client
+        annotations: this item's annotations, from storage_client.get_annotations()
         svs_file_path: Path to downloaded WSI file
-        item_id: Girder item ID for the WSI
+        item_id: Item ID for the WSI
         dataset_dir: Directory to save cropped images
-        annotation_name_points: Name of point annotation (Hyalinosis_Point)
-        annotation_name_artery_polygons: Name of artery polygon annotation (artery/arterioles)
+        annotation_name_hyalinosis: Name of point annotation (Hyalinosis_Point)
+        annotation_name_arteries: Name of artery polygon annotation (artery/arterioles)
         artery_margin: Margin in pixels around arteries
         save_flag: Whether to save cropped images
-        
+
     Returns:
         tuple: (output_csv_path, box_coords_dict)
             - output_csv_path: Path to CSV with bounding box coordinates
@@ -104,14 +101,11 @@ def process_csv_and_generate_crops(
     box_coords_dict = {}
     item_name = os.path.basename(svs_file_path)
     try:
-        artery_polygons = []
-        annotation_id_arteries = get_annotation_id(gc, item_id, annotation_name_arteries)
-        elements_arteries = get_annotation_elements(gc, annotation_id_arteries)
+        elements_arteries = get_annotation_elements_by_name(annotations, annotation_name_arteries)
         labels_arteries = process_annotation_elements(elements_arteries)
-        artery_polygons.extend([Polygon(poly) for polys in labels_arteries.values() for poly in polys if len(poly) >= 4])
+        artery_polygons = [Polygon(poly) for polys in labels_arteries.values() for poly in polys if len(poly) >= 4]
 
-        annotation_id_hyalinosis = get_annotation_id(gc, item_id, annotation_name_hyalinosis)
-        elements_intima = get_annotation_elements(gc, annotation_id_hyalinosis)
+        elements_intima = get_annotation_elements_by_name(annotations, annotation_name_hyalinosis)
         points_intima = process_point_annotation_elements(elements_intima)
 
         for point_index, point in enumerate(points_intima):
@@ -161,44 +155,37 @@ def process_csv_and_generate_crops(
     return output_csv_path, box_coords_dict
 
 if __name__ == '__main__':
-    args = CLIArgumentParser().parse_args()
-    
-    # Get input parameters
-    ip_img_fid = args.file_id
-    artery_margin = int(args.artery_cropping_margin)
-    
-    # Initialize Girder client
-    gc = None
-    if args.girderApiUrl and args.girderToken:
-        gc = girder_client.GirderClient(apiUrl=str(args.girderApiUrl))
-        gc.setToken(str(args.girderToken))
-    else:
-        raise ValueError("API URL and Token are required.")
-    
+    item_id = os.environ['ITEM_ID']
+    storage_api_url = os.environ['STORAGE_API_URL']
+    job_auth_token = os.environ['JOB_AUTH_TOKEN']
+    model_id = os.environ['MODEL_ID']
+    artery_margin = int(os.environ.get('ARTERY_CROPPING_MARGIN', '30'))
+    require_gpu = os.environ.get('REQUIRE_GPU', 'True').lower() == 'true'
+
+    client = StorageClient(storage_api_url, job_auth_token)
+
     # Get item ID and download WSI
-    ip_img_itemId = getItemId(gc, file_id=ip_img_fid)
-    svs_file_path = check_and_download_files(item_id=ip_img_itemId, file_id=ip_img_fid, gc=gc)
-    dataset_dir = get_local_file_path()
-    
+    annotations = client.get_annotations(item_id)
+    svs_file_path = check_and_download_files(item_id=item_id, client=client, annotations=annotations)
+    dataset_dir = os.path.dirname(svs_file_path)
+
     # Get model file path
-    model_file_path = args.model_file
-    if not model_file_path:
-        raise ValueError("Model file cannot be empty")
-    
+    model_file_path = os.path.join(dataset_dir, 'model.pth')
+    client.download_model(model_id, model_file_path)
+
     # Process annotations and generate crops
     output_csv_path, box_coords_dict = process_csv_and_generate_crops(
-        gc, 
-        svs_file_path=svs_file_path, 
-        item_id=ip_img_itemId, 
-        dataset_dir=dataset_dir, 
-        annotation_name_hyalinosis=POINT_ANNOTATION_NAME, 
-        annotation_name_arteries=ARTERY_POLYGON_ANNOTATION_NAME, 
+        annotations,
+        svs_file_path=svs_file_path,
+        item_id=item_id,
+        dataset_dir=dataset_dir,
+        annotation_name_hyalinosis=POINT_ANNOTATION_NAME,
+        annotation_name_arteries=ARTERY_POLYGON_ANNOTATION_NAME,
         artery_margin=artery_margin
     )
-    
+
     # Run model inference
-    require_gpu = bool(getattr(args, 'require_gpu', False))
-    evaluate(gc, ip_img_itemId, dataset_dir, model_file_path=model_file_path, box_coords_dict=box_coords_dict, require_gpu=require_gpu)
-    
+    evaluate(client, item_id, dataset_dir, model_file_path=model_file_path, box_coords_dict=box_coords_dict, require_gpu=require_gpu)
+
     # Calculate metrics and upload results
-    evaluateCSV(gc, ip_img_itemId, output_csv_path, svs_file_path, dataset_dir)
+    evaluateCSV(client, item_id, output_csv_path, svs_file_path, dataset_dir)
