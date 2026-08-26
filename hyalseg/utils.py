@@ -47,8 +47,12 @@ def get_local_file_path():
     elif os.getenv(TMPDIR_ENV_NAME, None):
         filepath = os.getenv(TMPDIR_ENV_NAME)
     else:
-        raise Exception("Please set the temporary folder filepath ENV variable")
-    
+        # retire-girder-dependency: same real bug (and fix) as Intimal_Area's identical
+        # itseg/utils.py — found via a real containerized run, where TMPDIR is unset and there's no
+        # /mnt/girder_worker. Every sibling pipeline's own entrypoint already defaults to '/tmp' the
+        # same way; this was the one place that instead raised.
+        filepath = '/tmp'
+
     return filepath
 
 def getItemId(gc, file_id: str) -> str:
