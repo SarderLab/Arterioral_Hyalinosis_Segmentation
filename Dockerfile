@@ -38,8 +38,8 @@ RUN mkdir -p $hyalseg_path
 
 # Install Python dependencies
 RUN pip install --no-cache-dir --upgrade pip setuptools && \
-    # Install girder-client
-    pip install --no-cache-dir girder-client && \
+    # retire-girder-dependency: girder-client dropped here too — this pipeline's own I/O was
+    # rewritten to storage_client.py (see setup.py), this leftover install was never removed.
     pip install --no-cache-dir scipy && \
     # Install other dependencies to save time in the main install step
     pip install --no-cache-dir importlib opencv-python pandas scikit-learn matplotlib && \

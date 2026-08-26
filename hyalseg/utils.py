@@ -18,7 +18,11 @@ from hyalseg.config import (
     PREDICTIONS_FOLDER_NAME,
     OVERLAYS_FOLDER_NAME
 )
-from girder_client import GirderClient
+# retire-girder-dependency: this module-level `from girder_client import GirderClient` broke the
+# live entrypoint (uploadHyalinosisAnnotations/uploadImages below) even though GirderClient itself
+# is only used as a type hint on four already-dead, unreferenced helpers
+# (getItemId/get_file_name/getFiles/get_folderId, per Task 6.1's original rewrite notes — see the
+# identical fix in Intimal_Area's itseg/utils.py). Dropped the import and those hints.
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +51,7 @@ def get_local_file_path():
     
     return filepath
 
-def getItemId(gc: GirderClient, file_id: str) -> str:
+def getItemId(gc, file_id: str) -> str:
     """
     Get the corresponding itemId for a fileId on Girder.
     
@@ -74,7 +78,7 @@ def getItemId(gc: GirderClient, file_id: str) -> str:
     except Exception as e:
         raise e
 
-def get_file_name(gc: GirderClient, fileid: str) -> str:
+def get_file_name(gc, fileid: str) -> str:
     """
     Return the filename for a given fileid.
     
@@ -102,7 +106,7 @@ def get_file_name(gc: GirderClient, fileid: str) -> str:
     except Exception as e:
         raise e
 
-def getFiles(gc: GirderClient, itemId: str) -> list:
+def getFiles(gc, itemId: str) -> list:
     """
     Return all files present in the files section of an item on Girder.
     
@@ -129,7 +133,7 @@ def getFiles(gc: GirderClient, itemId: str) -> list:
     except Exception as e:
         raise e
 
-def get_folderId(gc: GirderClient, collectionName: str = None) -> str:
+def get_folderId(gc, collectionName: str = None) -> str:
     """
     Retrieve the folderId where output PNGs will be stored.
     
