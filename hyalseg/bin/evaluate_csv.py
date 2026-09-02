@@ -269,6 +269,12 @@ def get_circumferential_coverage(pred, polygon_coords_str, crop_x1, crop_y1, cro
             polygon = polygon.buffer(0)
         if polygon.is_empty or polygon.area == 0:
             return "N/A"
+        if polygon.geom_type == "MultiPolygon":
+            # A self-intersecting input polygon's buffer(0) fix can split it into disjoint pieces
+            # instead of repairing it into one Polygon -- keep the largest piece rather than crashing
+            # on .exterior below (confirmed in production: AttributeError: 'MultiPolygon' object has
+            # no attribute 'exterior').
+            polygon = max(polygon.geoms, key=lambda g: g.area)
 
         centroid = polygon.centroid
         cx, cy = centroid.x, centroid.y

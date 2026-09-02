@@ -170,8 +170,12 @@ if __name__ == '__main__':
     dataset_dir = os.path.dirname(svs_file_path)
 
     # Get model file path
-    model_file_path = os.path.join(dataset_dir, 'model.pth')
-    client.download_model(model_id, model_file_path)
+    model_dir = os.path.join(dataset_dir, 'model')
+    client.download_model_dir(model_id, model_dir)
+    model_files = os.listdir(model_dir)
+    if len(model_files) != 1:
+        raise RuntimeError(f'Expected exactly one file in model {model_id}, found: {model_files}')
+    model_file_path = os.path.join(model_dir, model_files[0])
 
     # Process annotations and generate crops
     output_csv_path, box_coords_dict = process_csv_and_generate_crops(
